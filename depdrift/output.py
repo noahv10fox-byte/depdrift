@@ -7,6 +7,7 @@ from typing import List
 
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from .models import HealthReport
@@ -34,12 +35,12 @@ def console_report(reports: List[HealthReport], console: Console = None, explain
         flags_list = list(r.flags)
         if r.dependency.transitive and r.dependency.required_by:
             flags_list.append(f"via {', '.join(r.dependency.required_by)}")
-        flags = "; ".join(flags_list) if flags_list else "[dim]ok[/dim]"
+        flags = "; ".join(escape(f) for f in flags_list) if flags_list else "[dim]ok[/dim]"
         kind = "transitive" if r.dependency.transitive else "direct"
         table.add_row(
-            r.dependency.name,
-            r.dependency.ecosystem,
-            r.dependency.version,
+            escape(r.dependency.name),
+            escape(r.dependency.ecosystem),
+            escape(r.dependency.version),
             kind,
             f"[{color}]{r.score}[/{color}]",
             f"[{color}]{r.grade}[/{color}]",
@@ -50,12 +51,12 @@ def console_report(reports: List[HealthReport], console: Console = None, explain
     if explain:
         console.print()
         for r in sorted(reports, key=lambda x: x.score):
-            console.print(f"[bold]{r.dependency.name}[/bold] ({r.score}/100):")
+            console.print(f"[bold]{escape(r.dependency.name)}[/bold] ({r.score}/100):")
             for e in r.explain:
                 console.print(f"   - {e}")
             if r.cves:
                 for c in r.cves:
-                    console.print(f"   - CVE {c.id} ({c.severity}) fixed in {c.fixed_version}")
+                    console.print(f"   - CVE {escape(c.id)} ({escape(c.severity)}) fixed in {escape(str(c.fixed_version))}")
 
     n = len(reports)
     bad = [r for r in reports if r.score < 60]
