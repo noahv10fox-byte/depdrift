@@ -70,7 +70,7 @@ def _popularity_value(downloads, offline) -> float:
     return 0.15
 
 
-def compute_score(report: HealthReport) -> HealthReport:
+def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthReport:
     reg = report.registry
     offline = bool(reg and getattr(reg, "error", None) == "offline mode")
     eco = report.dependency.ecosystem
@@ -129,14 +129,30 @@ def compute_score(report: HealthReport) -> HealthReport:
 
     # License
     has_license = bool(reg and reg.license)
-    lic = 0.5 if offline else (1.0 if has_license else 0.2)
-    if not offline and not has_license:
-        flags.append("no license declared")
-        explain.append("license: missing -> 0.2")
-    elif not offline:
-        explain.append(f"license: {reg.license} -> 1.0")
+    lic_name = reg.license if (reg and reg.license) else None
+    deny = {str(x).lower() for x in ((cfg or {}).get("deny_licenses") or [])}
+    allow = {str(x).lower() for x in ((cfg or {}).get("allow_licenses") or [])}
+    if not offline:
+        if not has_license:
+            lic = 0.2
+            flags.append("no license declared")
+            explain.append("license: missing -> 0.2")
+        elif deny and lic_name.lower() in deny:
+            lic = 0.0
+            flags.append(f"license {lic_name} denied by policy")
+            report.suspicious = True
+            explain.append(f"license: {lic_name} denied -> 0.0")
+        elif allow and lic_name.lower() not in allow:
+            lic = 0.2
+            flags.append(f"license {lic_name} not in allowlist")
+            explain.append(f"license: {lic_name} not allowed -> 0.2")
+        else:
+            lic = 1.0
+            explain.append(f"license: {lic_name} -> 1.0")
+    else:
+        lic = 0.5
     signals.append(Signal("license", "License declared", lic, weights["license"],
-                          reg.license if (reg and reg.license) else "missing"))
+                          lic_name if lic_name else "missing"))
 
     # Presence
     found = bool(reg and reg.found)

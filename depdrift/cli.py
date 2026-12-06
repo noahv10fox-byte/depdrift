@@ -134,7 +134,7 @@ def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
                 report.cves = []
         else:
             report.cves = []
-        compute_score(report)
+        compute_score(report, cfg)
         return report
 
     max_workers = min(8, len(deps)) if deps else 1
