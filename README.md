@@ -5,6 +5,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
 
+## Credits
+
+<p align="center">
+  <img src="https://github.com/JUANKARFOX.png" width="96" alt="noah aguilar" />
+</p>
+
+<p align="center">
+  <strong>noah aguilar</strong> — <a href="https://github.com/JUANKARFOX">@JUANKARFOX</a><br/>
+  Student, 15 yrs old.<br/>
+  Switzerland
+</p>
+
 <video src="docs/showcase/showcase.webm" controls width="100%"></video>
 
 DepDrift scans your project's dependency manifests, queries public registries, and computes a **health score (0-100)** for every dependency. It flags abandoned packages, bus-factor-1 maintainers, typosquats, yanked releases and missing licenses — and emits SARIF for GitHub Code Scanning.
