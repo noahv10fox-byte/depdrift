@@ -68,6 +68,11 @@ def _levenshtein(a: str, b: str) -> int:
 
 def check(name: str, ecosystem: str) -> Optional[str]:
     popular = POPULAR.get(ecosystem, [])
+    if ecosystem == "go" and "/" in name:
+        parts = name.rstrip("/").split("/")
+        if parts and len(parts) > 1 and parts[-1].startswith("v") and parts[-1][1:].isdigit():
+            parts.pop()
+        name = parts[-1] if parts else name
     canonical = _strip_separators(name)
     popular_canonical = {_strip_separators(p): p for p in popular}
     if canonical in popular_canonical:

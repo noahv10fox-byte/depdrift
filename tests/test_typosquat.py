@@ -15,3 +15,9 @@ def test_typosquat_detected():
 def test_unrelated_not_flagged():
     assert check("completely-different-name", "npm") is None
     assert check("my-internal-lib", "pypi") is None
+
+
+def test_go_module_paths_check_the_module_name():
+    assert check("github.com/gin-gonic/gni", "go") == "gin"
+    assert check("github.com/gin-gonic/gin", "go") is None
+    assert check("github.com/gin-gonic/gni/v2", "go") == "gin"
