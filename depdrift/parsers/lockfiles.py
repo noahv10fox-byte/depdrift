@@ -33,7 +33,6 @@ class PackageLockParser(BaseParser):
         except (OSError, json.JSONDecodeError):
             return []
         deps: List[Dependency] = []
-        required_by: dict = {}
         # lockfileVersion 2/3: packages map
         packages = data.get("packages") or {}
         for pkg_path, meta in packages.items():
@@ -49,10 +48,6 @@ class PackageLockParser(BaseParser):
             parent = None
             if not is_direct:
                 parent = pkg_path.rsplit("/node_modules/", 1)[0].split("node_modules/")[-1]
-                if parent:
-                    required_by.setdefault(name, [])
-                    if parent not in required_by[name]:
-                        required_by[name].append(parent)
             deps.append(Dependency(
                 name=name,
                 version=version,
@@ -70,10 +65,6 @@ class PackageLockParser(BaseParser):
                 for name, meta in (tree or {}).items():
                     ver = meta.get("version", "*")
                     rb = [parent] if parent else []
-                    if parent:
-                        required_by.setdefault(name, [])
-                        if parent not in required_by[name]:
-                            required_by[name].append(parent)
                     deps.append(Dependency(name, ver, "npm", str(p), parent is None, "dependencies", ver, parent is not None, rb))
                     walk(meta.get("dependencies") or {}, name)
             walk(data.get("dependencies") or {}, None)

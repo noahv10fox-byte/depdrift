@@ -40,6 +40,12 @@ runs:
         DEPDRIFT_OUTPUT: ${{ inputs.output }}
       run: |
         depdrift scan "$DEPDRIFT_PATH" --min-score "$DEPDRIFT_MIN_SCORE" -f "$DEPDRIFT_FORMAT" -o "$DEPDRIFT_OUTPUT"
+
+    - name: Upload SARIF
+      if: inputs.format == 'sarif'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.output }}
 branding:
   icon: "shield"
   color: "green"
