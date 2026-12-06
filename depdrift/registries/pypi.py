@@ -85,8 +85,14 @@ class PyPIRegistry(BaseRegistry):
         try:
             dr = requests.get(f"{PYPISTATS}/{qname}/recent", timeout=15)
             if dr.ok:
-                info.weekly_downloads = dr.json().get("data", {}).get("last_week")
-                info.downloads_known = info.weekly_downloads is not None
+                downloads = dr.json().get("data", {}).get("last_week")
+                if (
+                    isinstance(downloads, int)
+                    and not isinstance(downloads, bool)
+                    and downloads >= 0
+                ):
+                    info.weekly_downloads = downloads
+                    info.downloads_known = True
         except Exception:  # noqa: BLE001, S110
             pass
 

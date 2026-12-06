@@ -22,11 +22,19 @@ class PipParser(BaseParser):
         base = os.path.basename(path).lower()
         return base == "requirements.txt" or base.startswith(("requirements-",)) and base.endswith(".txt")
 
-    def parse(self, path: str) -> List[Dependency]:
+    def parse(self, path: str, project_root: Path | None = None) -> List[Dependency]:
         seen = set()
+        include_root = (project_root or Path(path).resolve().parent).resolve()
 
         def parse_file(p: Path, inherited_custom_source: bool = False) -> List[Dependency]:
-            p = p.resolve()
+            try:
+                p = p.resolve()
+            except (OSError, RuntimeError) as exc:
+                raise ValueError(f"cannot resolve requirements include {p}: {exc}") from exc
+            if not p.is_relative_to(include_root):
+                raise ValueError(
+                    f"requirements include escapes project root {include_root}: {p}"
+                )
             if p in seen:
                 return []
             seen.add(p)
@@ -34,9 +42,26 @@ class PipParser(BaseParser):
                 lines = p.read_text(encoding="utf-8").splitlines()
             except (OSError, UnicodeError) as exc:
                 raise ValueError(f"cannot read {p}: {exc}") from exc
-            custom_source = inherited_custom_source or _uses_custom_index(lines)
-            deps: List[Dependency] = []
+            logical_lines = []
+            continued = ""
+            start_line = 1
             for line_number, raw in enumerate(lines, 1):
+                part = raw.strip()
+                if not continued:
+                    start_line = line_number
+                if part.endswith("\\"):
+                    continued += part[:-1].rstrip() + " "
+                    continue
+                logical_lines.append((start_line, continued + part))
+                continued = ""
+            if continued:
+                logical_lines.append((start_line, continued.rstrip()))
+
+            custom_source = inherited_custom_source or _uses_custom_index(
+                [raw for _, raw in logical_lines]
+            )
+            deps: List[Dependency] = []
+            for line_number, raw in logical_lines:
                 line = raw.strip()
                 if not line or line.startswith("#"):
                     continue

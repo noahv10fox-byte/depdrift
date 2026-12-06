@@ -97,6 +97,19 @@ def test_missing_release_date_is_neutral_not_zero():
     assert "no release date available" not in report.flags
 
 
+def test_invalid_registry_score_metadata_is_treated_as_unknown():
+    reg = RegistryInfo(
+        "pkg", "npm", found=True,
+        weekly_downloads="unknown", license={"type": "MIT"},
+    )
+    report = _make("pkg", "npm", reg)
+    signals = {signal.key: signal for signal in report.signals}
+    assert signals["popularity"].value == 0.5
+    assert signals["popularity"].detail == "unknown"
+    assert signals["license"].value == 0.5
+    assert signals["license"].detail == "unknown"
+
+
 def test_safe_install_script_is_not_automatically_suspicious():
     reg = RegistryInfo(
         name="pkg", ecosystem="npm", found=True, license="MIT",

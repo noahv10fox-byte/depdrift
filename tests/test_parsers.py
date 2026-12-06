@@ -37,6 +37,41 @@ def test_pip_parser():
         assert names == {"requests", "numpy", "flask", "idna"}
 
 
+def test_pip_parser_joins_continuation_lines_and_hash_options(tmp_path):
+    path = _write(str(tmp_path), "requirements.txt", (
+        "requests \\\n"
+        "    >=2.31.0; python_version >= '3.10' \\\n"
+        "    --hash=sha256:deadbeef\n"
+    ))
+    deps = PipParser().parse(path)
+    assert len(deps) == 1
+    assert deps[0].name == "requests"
+    assert deps[0].version == ">=2.31.0"
+
+
+def test_pip_parser_detects_private_index_on_continued_option(tmp_path):
+    path = _write(str(tmp_path), "requirements.txt", (
+        "demo==1.0.0\n"
+        "--index-url \\\n"
+        "    https://packages.example.test/simple\n"
+    ))
+    deps = PipParser().parse(path)
+    assert deps[0].source == "custom-registry"
+
+
+def test_pip_parser_rejects_includes_outside_project_root(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = _write(str(tmp_path), "outside.txt", "secret-package==1.0\n")
+    path = _write(str(project), "requirements.txt", "-r ../outside.txt\n")
+    try:
+        PipParser().parse(path, project_root=project)
+    except ValueError as exc:
+        assert "escapes project root" in str(exc)
+    else:
+        raise AssertionError(f"unexpectedly followed include to {outside}")
+
+
 def test_pip_remote_direct_reference_is_not_mislabeled_local(tmp_path):
     path = _write(str(tmp_path), "requirements.txt", "demo @ git+https://example.test/demo.git\n")
     dep = PipParser().parse(path)[0]

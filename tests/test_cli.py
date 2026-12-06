@@ -36,6 +36,23 @@ def test_scan_no_manifests(tmp_path):
     assert "No supported manifests" in res.output or "No dependencies" in res.output
 
 
+def test_manifest_discovery_skips_vendor_and_build_outputs(tmp_path):
+    from depdrift.cli import _collect_manifests
+
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"react": "18.0.0"}}),
+        encoding="utf-8",
+    )
+    for folder in ("vendor", "target", "dist"):
+        nested = tmp_path / folder
+        nested.mkdir()
+        (nested / "package.json").write_text(
+            json.dumps({"dependencies": {"unrelated": "1.0.0"}}),
+            encoding="utf-8",
+        )
+    assert _collect_manifests(tmp_path) == [tmp_path / "package.json"]
+
+
 def test_scan_json_offline(tmp_path):
     root = _make_project(tmp_path)
     runner = CliRunner()
@@ -84,6 +101,20 @@ def test_vulnerability_queries_require_a_resolved_or_exact_version():
     assert known_package_version(
         Dependency("pkg", "1.2.3", "pypi", "poetry.lock", resolved_version="*")
     ) is None
+
+
+def test_pypi_allowlist_matches_normalized_project_names(tmp_path):
+    from depdrift.cli import _scan
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["Foo_Bar>=1.0"]\n',
+        encoding="utf-8",
+    )
+    reports = _scan(
+        tmp_path, no_network=True, use_cache=False,
+        ecosystem_filter=None, cfg={"allowlist": ["foo.bar"]},
+    )
+    assert reports == []
 
 
 def test_min_score_does_not_fail_for_local_workspace_dependency(tmp_path):
@@ -291,6 +322,55 @@ def test_diff_exits_nonzero_on_regression(tmp_path, monkeypatch):
     res = CliRunner().invoke(main, ["diff", str(tmp_path), "--baseline", str(baseline)])
     assert res.exit_code == 1
     assert "Regressions" in res.output
+
+
+def test_diff_detects_go_module_case_variant_as_new(tmp_path, monkeypatch):
+    from depdrift import cli
+    from depdrift.models import Dependency, HealthReport
+
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(json.dumps([{
+        "name": "example.com/Foo", "ecosystem": "go", "version": "v1.0.0",
+        "score": 80,
+    }]), encoding="utf-8")
+    current = [
+        HealthReport(
+            dependency=Dependency(name, "v1.0.0", "go", "go.mod"),
+            score=80,
+        )
+        for name in ("example.com/Foo", "example.com/foo")
+    ]
+    monkeypatch.setattr(cli, "_scan", lambda *args, **kwargs: current)
+
+    result = CliRunner().invoke(
+        main, ["diff", str(tmp_path), "--baseline", str(baseline)]
+    )
+    assert result.exit_code == 0
+    assert "New dependencies" in result.output
+    assert "example.com/foo" in result.output
+
+
+def test_diff_detects_dependency_source_change(tmp_path, monkeypatch):
+    from depdrift import cli
+    from depdrift.models import Dependency, HealthReport
+
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(json.dumps([{
+        "name": "same-package", "ecosystem": "cargo", "version": "1.0.0",
+        "source": "git", "score": 80,
+    }]), encoding="utf-8")
+    current = [HealthReport(
+        dependency=Dependency("same-package", "1.0.0", "cargo", "Cargo.toml"),
+        score=80,
+    )]
+    monkeypatch.setattr(cli, "_scan", lambda *args, **kwargs: current)
+
+    result = CliRunner().invoke(
+        main, ["diff", str(tmp_path), "--baseline", str(baseline)]
+    )
+    assert result.exit_code == 0
+    assert "New dependencies" in result.output
+    assert "Removed dependencies" in result.output
 
 
 def test_init_hook_does_not_overwrite_existing_hook(tmp_path):

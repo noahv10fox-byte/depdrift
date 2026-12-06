@@ -132,6 +132,9 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
     # Popularity
     downloads = reg.weekly_downloads if reg else None
     downloads_known = bool(reg and reg.downloads_known)
+    if not downloads_known or not isinstance(downloads, int) or isinstance(downloads, bool) or downloads < 0:
+        downloads = None
+        downloads_known = False
     pop = _popularity_value(downloads, offline or unavailable or not downloads_known)
     if not (offline or unavailable or not downloads_known) and downloads is not None and downloads < 100:
         flags.append("very low download count")
@@ -140,11 +143,18 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
                           f"{downloads:,}/week" if downloads is not None else "unknown"))
 
     # License
-    has_license = bool(reg and reg.license)
-    lic_name = reg.license if (reg and reg.license) else None
+    lic_name = (
+        reg.license
+        if reg and isinstance(reg.license, str) and reg.license
+        else None
+    )
+    license_known = bool(
+        reg and reg.license_known
+        and (reg.license is None or isinstance(reg.license, str))
+    )
+    has_license = bool(lic_name)
     deny = {str(x).lower() for x in ((cfg or {}).get("deny_licenses") or [])}
     allow = {str(x).lower() for x in ((cfg or {}).get("allow_licenses") or [])}
-    license_known = bool(reg and reg.license_known)
     if not (offline or unavailable or not license_known):
         if not has_license:
             lic = 0.2

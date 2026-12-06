@@ -14,6 +14,17 @@ NPM_API = "https://registry.npmjs.org"
 NPM_DOWNLOADS = "https://api.npmjs.org/downloads/point/last-week"
 
 
+def _license_name(value) -> str | None:
+    if isinstance(value, str):
+        return value or None
+    if isinstance(value, dict):
+        for key in ("type", "name"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate:
+                return candidate
+    return None
+
+
 class NpmRegistry(BaseRegistry):
     ecosystem = "npm"
 
@@ -46,7 +57,10 @@ class NpmRegistry(BaseRegistry):
             info.repository = repo.get("url")
         elif isinstance(repo, str):
             info.repository = repo
-        info.license = data.get("license")
+        raw_license = data.get("license")
+        info.license = _license_name(raw_license)
+        if raw_license is not None and info.license is None:
+            info.license_known = False
 
         # latest version metadata
         versions = data.get("versions", {})
@@ -64,7 +78,13 @@ class NpmRegistry(BaseRegistry):
         info.yanked = info.yanked_versions.get(info.latest_version, False)
         latest_meta = versions.get(info.latest_version or "", {})
         if latest_meta:
-            info.license = info.license or latest_meta.get("license")
+            latest_license = latest_meta.get("license")
+            if not info.license:
+                info.license = _license_name(latest_license)
+                if latest_license is not None and info.license is None:
+                    info.license_known = False
+                elif info.license:
+                    info.license_known = True
             # install scripts (supply-chain risk)
             scripts = latest_meta.get("scripts") or {}
             for key in ("preinstall", "install", "postinstall", "prepare"):
@@ -97,8 +117,14 @@ class NpmRegistry(BaseRegistry):
             downloads_name = quote(name, safe="@")
             dr = requests.get(f"{NPM_DOWNLOADS}/{downloads_name}", timeout=15)
             if dr.ok:
-                info.weekly_downloads = dr.json().get("downloads")
-                info.downloads_known = info.weekly_downloads is not None
+                downloads = dr.json().get("downloads")
+                if (
+                    isinstance(downloads, int)
+                    and not isinstance(downloads, bool)
+                    and downloads >= 0
+                ):
+                    info.weekly_downloads = downloads
+                    info.downloads_known = True
         except Exception:  # noqa: BLE001, S110
             pass
 

@@ -52,7 +52,7 @@ These are the signals behind real supply-chain incidents (XZ Utils, `event-strea
 ## Features
 
 - **Multi-ecosystem**: npm, PyPI, Go modules, Cargo (Rust).
-- **Manifests + lockfiles**: `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, plus `package-lock.json`, `poetry.lock`, and `Cargo.lock`. Go dependencies come from `go.mod`; `go.sum` is not treated as a lockfile because it can contain checksums for versions not selected by the current module graph.
+- **Manifests + lockfiles**: `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, plus `package-lock.json`, `npm-shrinkwrap.json`, `poetry.lock`, and `Cargo.lock`. Go dependencies come from `go.mod`; `go.sum` is not treated as a lockfile because it can contain checksums for versions not selected by the current module graph.
 - **Health score 0-100** with letter grade (A-F), combining recency, maintainer count, popularity, license, registry presence and yanked status.
 - **Typosquatting detection** against curated lists of popular packages (Levenshtein + normalization).
 - **Offline mode** (`--no-network`) for air-gapped environments.
@@ -143,6 +143,7 @@ Create `.depdriftrc` (or `depdrift.json`) in your project root:
 - Lockfile scans mark transitive dependencies and record `required_by` (shown as `via ...` in the table and in JSON output).
 - When registry or vulnerability data is unavailable, DepDrift reports it as unknown rather than treating a failed request as proof that a package is missing or safe.
 - Local path/workspace dependencies are excluded from public registry checks. Git, URL, and custom-registry dependencies are reported as unverified instead of being matched to an unrelated public package.
+- Registry sources recorded in npm, Poetry, and Cargo lockfiles are respected. `requirements.txt` includes are followed only within the scanned project root; `fix --apply` leaves hashed requirements unchanged because updated hashes must be supplied.
 - Vulnerability lookups use lockfile-resolved versions or exact declared pins. For Go, `go.mod` requirements are not treated as selected versions because minimal version selection can choose a newer module; without a resolved Go graph, CVE status remains unknown.
 
 ## How scoring works

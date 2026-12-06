@@ -21,6 +21,16 @@ def _cve_to_dict(c: CVE) -> dict:
 
 
 def _dict_to_cve(d: dict) -> CVE:
+    if not isinstance(d, dict):
+        raise TypeError("invalid vulnerability cache entry")
+    if not isinstance(d.get("id"), str) or not d["id"]:
+        raise TypeError("invalid vulnerability id in cache entry")
+    if not isinstance(d.get("severity", "MEDIUM"), str):
+        raise TypeError("invalid vulnerability severity in cache entry")
+    if not isinstance(d.get("summary", ""), str):
+        raise TypeError("invalid vulnerability summary in cache entry")
+    if d.get("fixed_version") is not None and not isinstance(d["fixed_version"], str):
+        raise TypeError("invalid fixed version in vulnerability cache entry")
     return CVE(id=d.get("id", ""), severity=d.get("severity", "MEDIUM"),
                summary=d.get("summary", ""), fixed_version=d.get("fixed_version"))
 
@@ -33,6 +43,11 @@ def _package_matches(affected_package: dict, name: str, ecosystem: str) -> bool:
         return False
     if ecosystem == "go":
         if affected_name != name:
+            return False
+    elif ecosystem == "pypi":
+        from packaging.utils import canonicalize_name
+
+        if canonicalize_name(affected_name) != canonicalize_name(name):
             return False
     elif affected_name.casefold() != name.casefold():
         return False

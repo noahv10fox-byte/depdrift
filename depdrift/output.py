@@ -190,8 +190,9 @@ def to_sbom(reports: List[HealthReport]) -> dict:
         comp = {
             "type": "library",
             "name": r.dependency.name,
-            "purl": _purl(r.dependency, version),
         }
+        if not r.dependency.local and not r.dependency.source:
+            comp["purl"] = _purl(r.dependency, version)
         if version:
             comp["version"] = version
         if r.registry and r.registry.license:

@@ -104,23 +104,58 @@ def _dict_to_info(d: dict) -> RegistryInfo:
         raise TypeError("invalid registry cache entry")
     if not isinstance(d.get("yanked_versions", {}), dict):
         raise TypeError("invalid yanked versions in registry cache")
+    for version, yanked in d.get("yanked_versions", {}).items():
+        if not isinstance(version, str) or not isinstance(yanked, bool):
+            raise TypeError("invalid yanked version entry in registry cache")
     maintainers = d.get("maintainers", [])
     if not isinstance(maintainers, list) or any(not isinstance(item, dict) for item in maintainers):
         raise TypeError("invalid maintainers in registry cache")
+    if any(
+        not isinstance(item.get("name", ""), str)
+        or item.get("email") is not None and not isinstance(item["email"], str)
+        for item in maintainers
+    ):
+        raise TypeError("invalid maintainer entry in registry cache")
     if not isinstance(d.get("install_scripts", []), list):
         raise TypeError("invalid install scripts in registry cache")
+    if any(not isinstance(script, str) for script in d.get("install_scripts", [])):
+        raise TypeError("invalid install script in registry cache")
     scripts_by_version = d.get("install_scripts_by_version", {})
     if not isinstance(scripts_by_version, dict) or any(
-        not isinstance(scripts, list) for scripts in scripts_by_version.values()
+        not isinstance(version, str)
+        or not isinstance(scripts, list)
+        or any(not isinstance(script, str) for script in scripts)
+        for version, scripts in scripts_by_version.items()
     ):
         raise TypeError("invalid versioned install scripts in registry cache")
+    string_fields = (
+        "latest_version", "license", "homepage", "repository", "description", "error",
+        "published_at", "first_published_at",
+    )
+    if any(
+        d.get(key) is not None and not isinstance(d.get(key), str)
+        for key in string_fields
+    ):
+        raise TypeError("invalid text field in registry cache")
+    for key in ("maintainers_known", "downloads_known", "license_known", "yanked_known"):
+        if key in d and not isinstance(d[key], bool):
+            raise TypeError(f"invalid {key} value in registry cache")
+    if "yanked" in d and d["yanked"] is not None and not isinstance(d["yanked"], bool):
+        raise TypeError("invalid yanked value in registry cache")
+    if "found" in d and d["found"] is not None and not isinstance(d["found"], bool):
+        raise TypeError("invalid found value in registry cache")
+    downloads = d.get("weekly_downloads")
+    if downloads is not None and (
+        not isinstance(downloads, int) or isinstance(downloads, bool) or downloads < 0
+    ):
+        raise TypeError("invalid weekly downloads in registry cache")
 
     def _dt(s):
         if not s:
             return None
         try:
             return datetime.fromisoformat(s)
-        except Exception:  # noqa: BLE001
+        except ValueError:
             return None
 
     return RegistryInfo(

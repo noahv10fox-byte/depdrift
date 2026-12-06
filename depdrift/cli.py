@@ -57,6 +57,18 @@ def _print_banner() -> None:
     console.print("  ; dev by 15 yrs old student", style="dim italic")
 
 
+def _dependency_key(ecosystem: str, name: str) -> tuple[str, str]:
+    if ecosystem == "go":
+        normalized = name
+    elif ecosystem == "pypi":
+        from packaging.utils import canonicalize_name
+
+        normalized = canonicalize_name(name)
+    else:
+        normalized = name.lower()
+    return ecosystem, normalized
+
+
 def _write_text(path, content: str) -> None:
     try:
         Path(path).write_text(content, encoding="utf-8")
@@ -87,7 +99,13 @@ def _collect_manifests(root: Path, include_lockfiles: bool = True) -> List[Path]
         return [root]
     parsers = ALL_PARSERS if include_lockfiles else PARSERS
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__", ".tox"}]
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in {
+                ".git", "node_modules", ".venv", "venv", "dist", "build",
+                "target", "vendor", "__pycache__", ".tox",
+            }
+        ]
         for fn in filenames:
             full = Path(dirpath) / fn
             if full.is_symlink():
@@ -99,30 +117,33 @@ def _collect_manifests(root: Path, include_lockfiles: bool = True) -> List[Path]
     return manifests
 
 
-def _parse_all(manifests: List[Path]) -> List[Dependency]:
-    def dependency_key(dep: Dependency) -> tuple[str, str]:
-        name = dep.name if dep.ecosystem == "go" else dep.name.lower()
-        return dep.ecosystem, name
-
+def _parse_all(manifests: List[Path], project_root: Path | None = None) -> List[Dependency]:
+    project_root = project_root.resolve() if project_root else None
     deps: List[Dependency] = []
     for m in manifests:
         for cls in ALL_PARSERS:
             if cls.matches(str(m)):
                 try:
-                    deps.extend(cls().parse(str(m)))
+                    parser = cls()
+                    if cls.name == "pip":
+                        deps.extend(parser.parse(str(m), project_root=project_root))
+                    else:
+                        deps.extend(parser.parse(str(m)))
                 except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
                     raise click.ClickException(f"Could not parse {m}: {exc}") from exc
                 break
-    lock_names = {"package-lock.json", "poetry.lock", "cargo.lock"}
+    lock_names = {
+        "package-lock.json", "npm-shrinkwrap.json", "poetry.lock", "cargo.lock"
+    }
     locked = [d for d in deps if Path(d.manifest).name.lower() in lock_names]
     declarations = [d for d in deps if Path(d.manifest).name.lower() not in lock_names]
-    locked_names = {dependency_key(d) for d in locked}
+    locked_names = {_dependency_key(d.ecosystem, d.name) for d in locked}
     declared_by_name = {}
     for declaration in declarations:
-        key = dependency_key(declaration)
+        key = _dependency_key(declaration.ecosystem, declaration.name)
         declared_by_name.setdefault(key, []).append(declaration)
     for d in locked:
-        matching = declared_by_name.get(dependency_key(d), [])
+        matching = declared_by_name.get(_dependency_key(d.ecosystem, d.name), [])
         if any(declaration.direct for declaration in matching):
             d.direct = True
             d.transitive = False
@@ -138,11 +159,15 @@ def _parse_all(manifests: List[Path]) -> List[Dependency]:
     # when the lockfile does not contain them.
     deps = locked + [
         d for d in declarations
-        if dependency_key(d) not in locked_names
+        if _dependency_key(d.ecosystem, d.name) not in locked_names
     ]
     unique = {}
     for dep in deps:
-        key = (*dependency_key(dep), dep.resolved_version or dep.version)
+        key = (
+            *_dependency_key(dep.ecosystem, dep.name),
+            dep.source or "",
+            dep.resolved_version or dep.version,
+        )
         if key not in unique:
             unique[key] = dep
         else:
@@ -208,7 +233,10 @@ def _is_public_npm_registry(url: str) -> bool:
         return (
             parsed.scheme.lower() == "https"
             and parsed.hostname is not None
-            and parsed.hostname.lower() == "registry.npmjs.org"
+            and parsed.hostname.lower() in {
+                "registry.npmjs.org",
+                "registry.yarnpkg.com",
+            }
             and parsed.port in (None, 443)
             and parsed.path in {"", "/"}
             and not parsed.query
@@ -269,16 +297,25 @@ def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
     manifests = _collect_manifests(root, include_lockfiles=include_lockfiles)
     if not manifests:
         return []
-    deps = _parse_all(manifests)
+    deps = _parse_all(manifests, root if root.is_dir() else root.parent)
     _apply_npm_registry_sources(root, deps)
     if ecosystem_filter:
         eco_set = set(ecosystem_filter)
         deps = [d for d in deps if d.ecosystem in eco_set]
     # dedupe
     # allowlist from config
-    allow = {str(n).lower() for n in (cfg.get("allowlist", []) or [])}
-    if allow:
-        deps = [d for d in deps if d.name.lower() not in allow]
+    allow_names = [str(name) for name in (cfg.get("allowlist", []) or [])]
+    if allow_names:
+        allow = {
+            ecosystem: {
+                _dependency_key(ecosystem, name)[1] for name in allow_names
+            }
+            for ecosystem in ("npm", "pypi", "go", "cargo")
+        }
+        deps = [
+            dep for dep in deps
+            if _dependency_key(dep.ecosystem, dep.name)[1] not in allow[dep.ecosystem]
+        ]
 
     from concurrent.futures import ThreadPoolExecutor
 
@@ -510,14 +547,21 @@ def diff(path, base_file):
 
     def key(item):
         version = item.get("resolved_version") or item.get("version")
-        return (item["ecosystem"], item["name"].lower(), version)
+        return (
+            *_dependency_key(item["ecosystem"], item["name"]),
+            item.get("source") or "",
+            version,
+        )
 
     base_map = {key(d): d for d in base_data}
     regressions = []
     new_deps = []
     for r in current:
-        dep_key = (r.dependency.ecosystem, r.dependency.name.lower(),
-                   r.dependency.resolved_version or r.dependency.version)
+        dep_key = (
+            *_dependency_key(r.dependency.ecosystem, r.dependency.name),
+            r.dependency.source or "",
+            r.dependency.resolved_version or r.dependency.version,
+        )
         if dep_key in base_map:
             old_score = base_map[dep_key].get("score", 0)
             if r.score < old_score - 5:
@@ -525,8 +569,12 @@ def diff(path, base_file):
         else:
             new_deps.append((r.dependency.ecosystem, r.dependency.name))
     current_keys = {
-        (r.dependency.ecosystem, r.dependency.name.lower(),
-         r.dependency.resolved_version or r.dependency.version) for r in current
+        (
+            *_dependency_key(r.dependency.ecosystem, r.dependency.name),
+            r.dependency.source or "",
+            r.dependency.resolved_version or r.dependency.version,
+        )
+        for r in current
     }
     removed = [key for key in base_map if key not in current_keys]
     if regressions:
@@ -539,8 +587,9 @@ def diff(path, base_file):
             console.print(f"  {ecosystem}/{name}")
     if removed:
         console.print("[dim]Removed dependencies:[/dim]")
-        for ecosystem, name, version in removed:
-            console.print(f"  {ecosystem}/{name}@{version}")
+        for ecosystem, name, source, version in removed:
+            source_label = f" ({source})" if source else ""
+            console.print(f"  {ecosystem}/{name}@{version}{source_label}")
     if not (regressions or new_deps or removed):
         console.print("[green]No changes vs baseline.[/green]")
     sys.exit(1 if regressions else 0)
@@ -566,6 +615,7 @@ def badge(path):
 def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
     """Apply suggested upgrades to manifests. Returns number changed."""
     import json as _json
+    import re as _re
     import shutil
     from pathlib import Path as _P
 
@@ -575,7 +625,7 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
 
     targets = {}
     for eco, name, _, target, _, _ in suggestions:
-        targets.setdefault((eco, name.lower()), set()).add(target)
+        targets.setdefault(_dependency_key(eco, name), set()).add(target)
     suggested = {
         key: next(iter(values)) for key, values in targets.items() if len(values) == 1
     }
@@ -587,14 +637,20 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
             parser_name = None
             for cls in ALL_PARSERS:
                 if cls.matches(str(m)):
-                    deps = cls().parse(str(m))
+                    parser = cls()
+                    if cls.name == "pip":
+                        deps = parser.parse(
+                            str(m), project_root=root if root.is_dir() else root.parent
+                        )
+                    else:
+                        deps = parser.parse(str(m))
                     parser_name = cls.name
                     break
         except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
             console.print(f"[yellow]Cannot parse {m}: {exc}[/yellow]")
             continue
         for dep in deps:
-            target = suggested.get((dep.ecosystem, dep.name.lower()))
+            target = suggested.get(_dependency_key(dep.ecosystem, dep.name))
             if not target:
                 continue
             manifest = dep.manifest if parser_name == "pip" else str(m)
@@ -648,27 +704,49 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
             (p.name.startswith("requirements") and p.name.endswith(".txt"))
             or mpath in requirements_manifests
         ):
-            target_map = {n.lower(): tgt for n, tgt in items}
+            target_map = {
+                _dependency_key("pypi", name)[1]: target for name, target in items
+            }
             out_lines = []
             changed_file = False
             try:
                 requirement_lines = p.read_text(encoding="utf-8").splitlines()
             except (OSError, UnicodeError) as exc:
                 raise click.ClickException(f"cannot update {p}: {exc}") from exc
+            groups = []
+            group = []
             for line in requirement_lines:
-                stripped = line.strip()
+                group.append(line)
+                if not line.rstrip().endswith("\\"):
+                    groups.append(group)
+                    group = []
+            if group:
+                groups.append(group)
+
+            for group in groups:
+                parts = [line.strip() for line in group]
+                stripped = " ".join(
+                    part[:-1].rstrip() if part.endswith("\\") else part
+                    for part in parts
+                ).strip()
                 if not stripped or stripped.startswith(("#", "-")):
-                    out_lines.append(line)
+                    out_lines.extend(group)
+                    continue
+                if _re.search(r"\s--hash(?:=|\s+)", stripped):
+                    out_lines.extend(group)
+                    console.print(
+                        f"[yellow]Skipping hashed requirement in {p}; refreshed hashes are required.[/yellow]"
+                    )
                     continue
                 requirement_text, marker, comment = stripped.partition(" #")
                 try:
                     requirement = Requirement(requirement_text)
                 except InvalidRequirement:
-                    out_lines.append(line)
+                    out_lines.extend(group)
                     continue
-                target = target_map.get(requirement.name.lower())
+                target = target_map.get(_dependency_key("pypi", requirement.name)[1])
                 if not target or requirement.url:
-                    out_lines.append(line)
+                    out_lines.extend(group)
                     continue
                 extras = f"[{','.join(sorted(requirement.extras))}]" if requirement.extras else ""
                 updated = f"{requirement.name}{extras}=={target}"
@@ -676,7 +754,8 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
                     updated += f"; {requirement.marker}"
                 if marker:
                     updated += f" #{comment}"
-                indent = line[:len(line) - len(line.lstrip())]
+                first_line = group[0]
+                indent = first_line[:len(first_line) - len(first_line.lstrip())]
                 out_lines.append(indent + updated)
                 changed_file = changed_file or updated != stripped
             if not changed_file:

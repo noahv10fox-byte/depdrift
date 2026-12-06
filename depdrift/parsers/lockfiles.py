@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import List
+from urllib.parse import urlsplit
 
 try:
     import tomllib
@@ -19,12 +20,41 @@ from ..models import Dependency
 from .base import BaseParser
 
 
+def _npm_package_source(metadata: dict) -> tuple[str | None, bool]:
+    if metadata.get("link"):
+        return "path", True
+    resolved = metadata.get("resolved")
+    if not isinstance(resolved, str) or not resolved:
+        return None, False
+    lowered = resolved.lower()
+    if lowered.startswith(("git+", "git://", "ssh://", "github:", "gitlab:", "bitbucket:")):
+        return "git", False
+    try:
+        parsed = urlsplit(resolved)
+        if parsed.scheme in {"file", ""}:
+            return "path", True
+        if parsed.scheme in {"http", "https"}:
+            is_public = (
+                parsed.scheme == "https"
+                and parsed.hostname is not None
+                and parsed.hostname.lower() in {
+                    "registry.npmjs.org",
+                    "registry.yarnpkg.com",
+                }
+                and parsed.port in (None, 443)
+            )
+            return (None, False) if is_public else ("custom-registry", False)
+    except ValueError:
+        return "url", False
+    return "url", False
+
+
 class PackageLockParser(BaseParser):
     name = "package-lock"
 
     @classmethod
     def matches(cls, path: str) -> bool:
-        return os.path.basename(path) == "package-lock.json"
+        return os.path.basename(path) in {"package-lock.json", "npm-shrinkwrap.json"}
 
     def parse(self, path: str) -> List[Dependency]:
         p = Path(path)
@@ -50,6 +80,7 @@ class PackageLockParser(BaseParser):
                 continue
             name = meta.get("name") or path_name
             version = meta.get("version", "*")
+            source, local = _npm_package_source(meta)
             is_direct = name in direct_names or path_name in direct_names
             parent = None
             if not is_direct:
@@ -64,14 +95,20 @@ class PackageLockParser(BaseParser):
                 resolved_version=version,
                 transitive=not is_direct,
                 required_by=[parent] if parent else [],
+                local=local,
+                source=source,
             ))
         # fallback lockfileVersion 1: dependencies tree
         if not packages:
             def walk(tree, parent=None):
                 for name, meta in (tree or {}).items():
                     ver = meta.get("version", "*")
+                    source, local = _npm_package_source(meta)
                     rb = [parent] if parent else []
-                    deps.append(Dependency(name, ver, "npm", str(p), parent is None, "dependencies", ver, parent is not None, rb))
+                    deps.append(Dependency(
+                        name, ver, "npm", str(p), parent is None, "dependencies",
+                        ver, parent is not None, rb, local, source,
+                    ))
                     walk(meta.get("dependencies") or {}, name)
             walk(data.get("dependencies") or {}, None)
         # Keep distinct installed versions while merging provenance for duplicates.
@@ -117,11 +154,30 @@ class PoetryLockParser(BaseParser):
         except ValueError as exc:
             raise ValueError(f"cannot parse {p}: {exc}") from exc
         deps: List[Dependency] = []
+        from packaging.utils import canonicalize_name
+
         for pkg in data.get("package", []) or []:
             name = pkg.get("name")
             if not name:
                 continue
             ver = pkg.get("version", "*")
+            package_source = pkg.get("source")
+            source = None
+            local = False
+            if isinstance(package_source, dict):
+                source_type = package_source.get("type")
+                if source_type in {"directory", "file"}:
+                    source, local = "path", True
+                elif source_type == "git":
+                    source = "git"
+                elif source_type == "url":
+                    source = "url"
+                elif _is_public_pypi_source(package_source.get("url")):
+                    source = None
+                else:
+                    source = "custom-registry"
+            elif package_source is not None:
+                source = "custom-registry"
             deps.append(Dependency(
                 name=name,
                 version=ver,
@@ -131,17 +187,37 @@ class PoetryLockParser(BaseParser):
                 group="dependencies",
                 resolved_version=ver,
                 transitive=True,
+                local=local,
+                source=source,
             ))
         by_name = {}
         for dep in deps:
-            by_name.setdefault(dep.name, []).append(dep)
+            by_name.setdefault(canonicalize_name(dep.name), []).append(dep)
         for pkg in data.get("package", []) or []:
             parent = pkg.get("name")
             for child in (pkg.get("dependencies") or {}):
-                for dep in by_name.get(child, []):
+                for dep in by_name.get(canonicalize_name(child), []):
                     if parent not in dep.required_by:
                         dep.required_by.append(parent)
         return deps
+
+
+def _is_public_pypi_source(url: str | None) -> bool:
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (
+            parsed.scheme.lower() == "https"
+            and parsed.hostname is not None
+            and parsed.hostname.lower() in {"pypi.org", "pypi.python.org"}
+            and parsed.port in (None, 443)
+            and parsed.path.rstrip("/") == "/simple"
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
 
 
 class CargoLockParser(BaseParser):
@@ -176,6 +252,21 @@ class CargoLockParser(BaseParser):
             if not name:
                 continue
             ver = pkg.get("version", "*")
+            package_source = pkg.get("source")
+            local = package_source is None
+            source = None
+            if local:
+                source = "path"
+            elif package_source.startswith("git+"):
+                source = "git"
+            elif package_source in {
+                "registry+https://github.com/rust-lang/crates.io-index",
+                "registry+https://github.com/rust-lang/crates.io-index/",
+                "sparse+https://index.crates.io/",
+            }:
+                source = None
+            else:
+                source = "custom-registry"
             deps.append(Dependency(
                 name=name,
                 version=ver,
@@ -185,6 +276,8 @@ class CargoLockParser(BaseParser):
                 group="dependencies",
                 resolved_version=ver,
                 transitive=True,
+                local=local,
+                source=source,
             ))
         return deps
 

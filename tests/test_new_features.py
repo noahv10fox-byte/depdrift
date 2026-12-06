@@ -96,6 +96,55 @@ def test_package_lock_preserves_distinct_installed_versions():
         assert {dep.resolved_version for dep in deps if dep.name == "shared"} == {"1.0.0", "2.0.0"}
 
 
+def test_package_lock_marks_private_git_and_workspace_sources(tmp_path):
+    path = _write(str(tmp_path), "package-lock.json", json.dumps({
+        "packages": {
+            "": {},
+            "node_modules/public": {
+                "version": "1.0.0",
+                "resolved": "https://registry.npmjs.org/public/-/public-1.0.0.tgz",
+            },
+            "node_modules/private": {
+                "version": "1.0.0",
+                "resolved": "https://packages.example.test/npm/private/-/private-1.0.0.tgz",
+            },
+            "node_modules/git-package": {
+                "version": "1.0.0",
+                "resolved": "git+https://example.test/team/git-package.git#abc123",
+            },
+            "node_modules/workspace-package": {
+                "version": "1.0.0",
+                "resolved": "packages/workspace-package",
+                "link": True,
+            },
+        }
+    }))
+    deps = {dep.name: dep for dep in PackageLockParser().parse(path)}
+    assert deps["public"].source is None
+    assert deps["private"].source == "custom-registry"
+    assert deps["git-package"].source == "git"
+    assert deps["workspace-package"].local is True
+    assert deps["workspace-package"].source == "path"
+
+
+def test_npm_shrinkwrap_is_parsed_as_a_lockfile(tmp_path):
+    path = _write(str(tmp_path), "npm-shrinkwrap.json", json.dumps({
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"dependencies": {"locked-package": "^1.0.0"}},
+            "node_modules/locked-package": {
+                "version": "1.2.3",
+                "resolved": "https://registry.npmjs.org/locked-package/-/locked-package-1.2.3.tgz",
+            },
+        },
+    }))
+    deps = PackageLockParser().parse(path)
+    assert len(deps) == 1
+    assert deps[0].name == "locked-package"
+    assert deps[0].resolved_version == "1.2.3"
+    assert deps[0].direct is True
+
+
 def test_package_lock_resolves_npm_alias_to_real_package():
     with tempfile.TemporaryDirectory() as d:
         path = _write(d, "package-lock.json", json.dumps({
@@ -128,6 +177,25 @@ def test_lockfile_merge_preserves_local_manifest_source(tmp_path):
     assert dep.local is True
     assert dep.source == "path"
     assert dep.resolved_version == "1.0.0"
+
+
+def test_pypi_lockfile_merge_uses_canonical_project_names(tmp_path):
+    from depdrift.cli import _parse_all
+
+    manifest = _write(str(tmp_path), "pyproject.toml", """
+[project]
+dependencies = ["Foo_Bar>=1.0"]
+""")
+    lockfile = _write(str(tmp_path), "poetry.lock", """
+[[package]]
+name = "foo-bar"
+version = "1.2.3"
+""")
+    deps = _parse_all([Path(manifest), Path(lockfile)])
+    assert len(deps) == 1
+    assert deps[0].name == "foo-bar"
+    assert deps[0].direct is True
+    assert deps[0].resolved_version == "1.2.3"
 
 
 def test_go_module_paths_with_different_case_are_not_merged(tmp_path):
@@ -173,20 +241,120 @@ description = ""
         assert all(d.resolved_version for d in deps)
 
 
+def test_poetry_lock_preserves_nonpublic_package_sources(tmp_path):
+    path = _write(str(tmp_path), "poetry.lock", """
+[[package]]
+name = "public-package"
+version = "1.0.0"
+
+[[package]]
+name = "private-package"
+version = "1.0.0"
+
+[package.source]
+type = "legacy"
+url = "https://packages.example.test/simple"
+reference = "internal"
+
+[[package]]
+name = "public-explicit-package"
+version = "1.0.0"
+
+[package.source]
+type = "legacy"
+url = "https://pypi.org/simple"
+reference = "pypi"
+
+[[package]]
+name = "git-package"
+version = "1.0.0"
+
+[package.source]
+type = "git"
+url = "https://example.test/team/project.git"
+reference = "main"
+resolved_reference = "abc123"
+""")
+    deps = {dep.name: dep for dep in PoetryLockParser().parse(path)}
+    assert deps["public-package"].source is None
+    assert deps["public-explicit-package"].source is None
+    assert deps["private-package"].source == "custom-registry"
+    assert deps["git-package"].source == "git"
+
+
 def test_cargo_lock_parser():
     with tempfile.TemporaryDirectory() as d:
         path = _write(d, "Cargo.lock", """
 [[package]]
 name = "serde"
 version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
 
 [[package]]
 name = "tokio"
 version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
 """)
         deps = CargoLockParser().parse(path)
         names = {d.name for d in deps}
         assert names == {"serde", "tokio"}
+        assert all(not d.local and d.source is None for d in deps)
+
+
+def test_cargo_lock_classifies_local_git_and_custom_registry_sources(tmp_path):
+    path = _write(str(tmp_path), "Cargo.lock", """
+[[package]]
+name = "workspace-lib"
+version = "1.0.0"
+
+[[package]]
+name = "git-lib"
+version = "1.0.0"
+source = "git+https://example.test/lib#abc123"
+
+[[package]]
+name = "private-lib"
+version = "1.0.0"
+source = "registry+https://packages.example.test/index"
+""")
+    deps = {dep.name: dep for dep in CargoLockParser().parse(path)}
+    assert deps["workspace-lib"].local is True
+    assert deps["workspace-lib"].source == "path"
+    assert deps["git-lib"].source == "git"
+    assert deps["private-lib"].source == "custom-registry"
+
+
+def test_cargo_lock_keeps_same_package_from_distinct_sources(tmp_path):
+    from depdrift.cli import _parse_all
+
+    lockfile = _write(str(tmp_path), "Cargo.lock", """
+[[package]]
+name = "shared-crate"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "shared-crate"
+version = "1.0.0"
+source = "git+https://example.test/shared-crate#abc123"
+""")
+    deps = _parse_all([Path(lockfile)])
+    assert len(deps) == 2
+    assert {dep.source for dep in deps} == {None, "git"}
+
+
+def test_sbom_omits_public_purl_for_nonpublic_sources():
+    reports = [
+        HealthReport(dependency=Dependency(
+            "same-name", "1.0.0", "cargo", "Cargo.toml", source="git"
+        )),
+        HealthReport(dependency=Dependency(
+            "workspace-lib", "1.0.0", "cargo", "Cargo.toml",
+            local=True, source="path",
+        )),
+    ]
+    components = to_sbom(reports)["components"]
+    assert all("purl" not in component for component in components)
 
 
 def test_gosum_parser():
@@ -466,6 +634,59 @@ def test_fix_apply_updates_nested_requirements_include(tmp_path):
     assert Path(nested + ".bak").read_text(encoding="utf-8") == "idna>=3.0\n"
 
 
+def test_fix_apply_matches_normalized_pypi_names(tmp_path):
+    import io
+
+    from rich.console import Console
+
+    from depdrift.cli import _apply_upgrades
+
+    _write(str(tmp_path), "requirements.txt", "Foo_Bar>=1.0\n")
+    suggestions = [("pypi", "foo-bar", ">=1.0", "2.0.0", 40, [])]
+    changed = _apply_upgrades(
+        tmp_path, suggestions, Console(file=io.StringIO(), force_terminal=False)
+    )
+    assert changed == 1
+    assert (tmp_path / "requirements.txt").read_text(encoding="utf-8") == "Foo_Bar==2.0.0\n"
+    assert (tmp_path / "requirements.txt.bak").exists()
+
+
+def test_fix_apply_handles_continued_requirements(tmp_path):
+    import io
+
+    from rich.console import Console
+
+    from depdrift.cli import _apply_upgrades
+
+    _write(str(tmp_path), "requirements.txt", "demo \\\n  >=1.0\n")
+    suggestions = [("pypi", "demo", ">=1.0", "2.0.0", 40, [])]
+    changed = _apply_upgrades(
+        tmp_path, suggestions, Console(file=io.StringIO(), force_terminal=False)
+    )
+    assert changed == 1
+    assert (tmp_path / "requirements.txt").read_text(encoding="utf-8") == "demo==2.0.0\n"
+
+
+def test_fix_apply_keeps_hashed_requirements_unchanged(tmp_path):
+    import io
+
+    from rich.console import Console
+
+    from depdrift.cli import _apply_upgrades
+
+    original = "demo==1.0.0 \\\n  --hash=sha256:deadbeef\n"
+    _write(str(tmp_path), "requirements.txt", original)
+    suggestions = [("pypi", "demo", "==1.0.0", "2.0.0", 40, [])]
+    output = io.StringIO()
+    changed = _apply_upgrades(
+        tmp_path, suggestions, Console(file=output, force_terminal=False)
+    )
+    assert changed == 0
+    assert (tmp_path / "requirements.txt").read_text(encoding="utf-8") == original
+    assert "refreshed hashes are required" in output.getvalue()
+    assert not (tmp_path / "requirements.txt.bak").exists()
+
+
 def test_fix_uses_highest_security_fix_and_skips_yanked_latest(monkeypatch, tmp_path):
     from click.testing import CliRunner
 
@@ -563,6 +784,39 @@ def test_npm_registry_keeps_install_scripts_scoped_to_versions(monkeypatch):
     }
 
 
+def test_npm_registry_normalizes_object_license_metadata(monkeypatch):
+    from depdrift.registries.npm import NpmRegistry
+
+    class Response:
+        status_code = 200
+        ok = True
+
+        def __init__(self, url):
+            self.url = url
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            if "downloads" in self.url:
+                return {"downloads": "not-a-number"}
+            return {
+                "dist-tags": {"latest": "1.0.0"},
+                "license": {"type": "MIT", "url": "https://opensource.org/licenses/MIT"},
+                "versions": {"1.0.0": {"license": {"type": "MIT"}}},
+            }
+
+    monkeypatch.setattr(
+        "depdrift.registries.npm.requests.get",
+        lambda url, **kwargs: Response(url),
+    )
+    info = NpmRegistry().fetch("pkg")
+    assert info.license == "MIT"
+    assert info.license_known is True
+    assert info.weekly_downloads is None
+    assert info.downloads_known is False
+
+
 def test_npm_scoped_download_lookup_encodes_package_slash(monkeypatch):
     from depdrift.registries.npm import NpmRegistry
 
@@ -607,7 +861,7 @@ def test_pypi_metadata_does_not_treat_author_as_maintainer(monkeypatch):
 
         def json(self):
             if "pypistats" in self.url:
-                return {}
+                return {"data": {"last_week": "not-a-number"}}
             return {
                 "info": {
                     "version": "1.0.0",
@@ -719,6 +973,53 @@ def test_osv_ignores_affected_packages_from_other_ecosystems(monkeypatch):
     assert fetch_cves("pkg", "npm", "1.0.0", use_cache=False) == []
 
 
+def test_osv_discards_malformed_cached_vulnerabilities(monkeypatch):
+    from depdrift.registries.osv import fetch_cves
+
+    class Response:
+        ok = True
+
+        def json(self):
+            return {"vulns": []}
+
+    monkeypatch.setattr(
+        "depdrift.registries.osv._cache.get_cves",
+        lambda *args, **kwargs: [{"id": 123, "severity": []}],
+    )
+    monkeypatch.setattr(
+        "depdrift.registries.osv._cache.set_cves",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "depdrift.registries.osv.requests.post",
+        lambda *args, **kwargs: Response(),
+    )
+    assert fetch_cves("pkg", "npm", "1.0.0") == []
+
+
+def test_osv_matches_normalized_pypi_project_names(monkeypatch):
+    from depdrift.registries.osv import fetch_cves
+
+    class Response:
+        ok = True
+
+        def json(self):
+            return {"vulns": [{
+                "id": "GHSA-pypi-normalization",
+                "affected": [{
+                    "package": {"name": "my-package-name", "ecosystem": "PyPI"},
+                    "ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.0"}]}],
+                }],
+            }]}
+
+    monkeypatch.setattr(
+        "depdrift.registries.osv.requests.post",
+        lambda *args, **kwargs: Response(),
+    )
+    cves = fetch_cves("My_Package.Name", "pypi", "1.0", use_cache=False)
+    assert [cve.id for cve in cves] == ["GHSA-pypi-normalization"]
+
+
 def test_go_sum_is_not_scanned_as_the_resolved_dependency_graph(tmp_path):
     from depdrift.cli import _collect_manifests, _parse_all
 
@@ -759,6 +1060,7 @@ def test_npm_registry_requires_canonical_secure_endpoint():
     from depdrift.cli import _is_public_npm_registry
 
     assert _is_public_npm_registry("https://registry.npmjs.org/")
+    assert _is_public_npm_registry("https://registry.yarnpkg.com/")
     assert not _is_public_npm_registry("http://registry.npmjs.org/")
     assert not _is_public_npm_registry("https://registry.npmjs.org:8443/")
     assert not _is_public_npm_registry("https://registry.npmjs.org/proxy/")
@@ -839,6 +1141,34 @@ def test_registry_retries_unknown_responses(monkeypatch):
     registry = FlakyRegistry()
     assert registry.fetch_cached("pkg", use_cache=False).found is True
     assert registry.calls == 3
+
+
+def test_registry_discards_cache_entries_with_invalid_score_data(monkeypatch):
+    from depdrift.models import RegistryInfo
+    from depdrift.registries.base import BaseRegistry
+
+    class FakeRegistry(BaseRegistry):
+        ecosystem = "pypi"
+
+        def fetch(self, name):
+            return RegistryInfo(
+                name=name, ecosystem=self.ecosystem, found=True,
+                weekly_downloads=120, downloads_known=True,
+            )
+
+    monkeypatch.setattr(
+        "depdrift.registries.base._cache.get",
+        lambda *args, **kwargs: {
+            "name": "pkg",
+            "ecosystem": "pypi",
+            "weekly_downloads": "not-a-number",
+        },
+    )
+    monkeypatch.setattr("depdrift.registries.base._cache.set", lambda *args, **kwargs: None)
+    registry = FakeRegistry()
+    result = registry.fetch_cached("pkg")
+    assert result.found is True
+    assert result.weekly_downloads == 120
 
 
 def test_cache_keys_do_not_collide_for_module_paths():
