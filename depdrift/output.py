@@ -31,7 +31,10 @@ def console_report(reports: List[HealthReport], console: Console = None, explain
 
     for r in sorted(reports, key=lambda x: x.score):
         color = GRADE_COLOR.get(r.grade, "white")
-        flags = "; ".join(r.flags) if r.flags else "[dim]ok[/dim]"
+        flags_list = list(r.flags)
+        if r.dependency.transitive and r.dependency.required_by:
+            flags_list.append(f"via {', '.join(r.dependency.required_by)}")
+        flags = "; ".join(flags_list) if flags_list else "[dim]ok[/dim]"
         kind = "transitive" if r.dependency.transitive else "direct"
         table.add_row(
             r.dependency.name,

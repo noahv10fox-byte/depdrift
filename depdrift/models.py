@@ -19,6 +19,7 @@ class Dependency:
     group: str = "dependencies"  # dependencies / devDependencies / ...
     resolved_version: Optional[str] = None  # version pinned by a lockfile
     transitive: bool = False
+    required_by: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -95,6 +96,7 @@ class HealthReport:
             "manifest": self.dependency.manifest,
             "direct": self.dependency.direct,
             "transitive": self.dependency.transitive,
+            "required_by": self.dependency.required_by,
             "group": self.dependency.group,
             "score": self.score,
             "grade": self.grade,

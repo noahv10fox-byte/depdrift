@@ -33,6 +33,7 @@ class PackageLockParser(BaseParser):
         except (OSError, json.JSONDecodeError):
             return []
         deps: List[Dependency] = []
+        required_by: dict = {}
         # lockfileVersion 2/3: packages map
         packages = data.get("packages") or {}
         for pkg_path, meta in packages.items():
@@ -45,6 +46,13 @@ class PackageLockParser(BaseParser):
             version = meta.get("version", "*")
             # mark top-level (direct) vs nested (transitive)
             is_direct = pkg_path.count("node_modules/") == 1
+            parent = None
+            if not is_direct:
+                parent = pkg_path.rsplit("/node_modules/", 1)[0].split("node_modules/")[-1]
+                if parent:
+                    required_by.setdefault(name, [])
+                    if parent not in required_by[name]:
+                        required_by[name].append(parent)
             deps.append(Dependency(
                 name=name,
                 version=version,
@@ -54,26 +62,34 @@ class PackageLockParser(BaseParser):
                 group="devDependencies" if meta.get("dev") else "dependencies",
                 resolved_version=version,
                 transitive=not is_direct,
+                required_by=[parent] if parent else [],
             ))
         # fallback lockfileVersion 1: dependencies tree
         if not packages:
-            def walk(tree, prefix=""):
+            def walk(tree, parent=None):
                 for name, meta in (tree or {}).items():
                     ver = meta.get("version", "*")
-                    deps.append(Dependency(name, ver, "npm", str(p), False, "dependencies", ver, True))
-                    walk(meta.get("dependencies") or {}, prefix + name)
-            walk(data.get("dependencies") or {})
-        # de-dupe by name keeping first (prefer direct)
+                    rb = [parent] if parent else []
+                    if parent:
+                        required_by.setdefault(name, [])
+                        if parent not in required_by[name]:
+                            required_by[name].append(parent)
+                    deps.append(Dependency(name, ver, "npm", str(p), parent is None, "dependencies", ver, parent is not None, rb))
+                    walk(meta.get("dependencies") or {}, name)
+            walk(data.get("dependencies") or {}, None)
+        # de-dupe by name keeping first (prefer direct) but merge required_by
         seen = {}
-        out = []
         for d in deps:
             if d.name in seen:
+                for pr in d.required_by:
+                    if pr not in seen[d.name].required_by:
+                        seen[d.name].required_by.append(pr)
                 if d.direct and not seen[d.name].direct:
+                    keep = seen[d.name].required_by
                     seen[d.name] = d
+                    seen[d.name].required_by = keep
                 continue
             seen[d.name] = d
-            out.append(d)
-        # rebuild preserving order with dedupe
         final = []
         seen2 = set()
         for d in deps:
@@ -118,6 +134,7 @@ class PoetryLockParser(BaseParser):
             if not name:
                 continue
             ver = pkg.get("version", "*")
+            req = list((pkg.get("dependencies") or {}).keys())
             deps.append(Dependency(
                 name=name,
                 version=ver,
@@ -127,6 +144,7 @@ class PoetryLockParser(BaseParser):
                 group="dependencies",
                 resolved_version=ver,
                 transitive=True,
+                required_by=req,
             ))
         return deps
 
