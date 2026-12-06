@@ -98,6 +98,27 @@ def test_offline_cve_cache(tmp_path):
     assert "CVE-CACHED" in res.output
 
 
+def test_transitive_provenance(tmp_path):
+    (tmp_path / "package.json").write_text(
+        '{"name":"t","dependencies":{"foo":"1.0.0"}}', encoding="utf-8")
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "name": "t",
+        "lockfileVersion": 2,
+        "packages": {
+            "": {"dependencies": {"foo": "1.0.0"}},
+            "node_modules/foo": {"version": "1.0.0"},
+            "node_modules/foo/node_modules/bar": {"version": "2.0.0"},
+        }
+    }), encoding="utf-8")
+    runner = CliRunner()
+    res = runner.invoke(main, ["scan", str(tmp_path), "--no-network", "-f", "json"])
+    assert res.exit_code == 0
+    data = json.loads(res.output[res.output.index("["):])
+    bar = next(d for d in data if d["name"] == "bar")
+    assert bar["transitive"] is True
+    assert "foo" in bar["required_by"]
+
+
 def test_transitive_lockfile(tmp_path):
     (tmp_path / "package.json").write_text(
         '{"name":"t","dependencies":{"foo":"1.0.0"}}', encoding="utf-8")

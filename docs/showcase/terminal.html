@@ -31,12 +31,13 @@ const sequences = [
 Resolving 9 unique dependencies...
 
 +-----------------------------------------------------------------------------+
-| Package | Ecosystem | Version  | Score | Grade | Flags                     |
+| Package | Ecosystem | Version  | Type       | Score | Grade | Flags                     |
 +-----------------------------------------------------------------------------+
-| react   | npm       | ^18.2.0  |    94 |   A   | ok                        |
-| lodash  | npm       | ^4.17.21 |    88 |   B   | ok                        |
-| flask   | pypi      | *        |    62 |   C   | single maintainer (bus..) |
-| axois   | npm       | ^1.6.0   |     0 |   F   | possible typosquat of..   |
+| react   | npm       | ^18.2.0  | direct     |    94 |   A   | ok                        |
+| lodash  | npm       | ^4.17.21 | direct     |    88 |   B   | ok                        |
+| flask   | pypi      | *        | direct     |    62 |   C   | single maintainer (bus..) |
+| axois   | npm       | ^1.6.0   | direct     |     0 |   F   | possible typosquat of..   |
+| minimist| npm       | ^1.2.5   | transitive |    70 |   C   | via lodash                |
 +-----------------------------------------------------------------------------+
 
 Summary: 9 deps scanned, 1 unhealthy (<60), 0 abandoned, 1 suspicious.`, cls:"out" },

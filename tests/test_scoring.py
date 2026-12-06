@@ -28,3 +28,20 @@ def test_not_found_zero():
     assert r.score == 0
     assert r.suspicious
     assert "package not found in registry" in r.flags
+
+
+def test_license_deny_policy():
+    reg = RegistryInfo(name="pkg", ecosystem="npm", license="GPL-3.0", found=True)
+    dep = Dependency(name="pkg", version="1.0.0", ecosystem="npm", manifest="m")
+    report = HealthReport(dependency=dep, registry=reg)
+    report = compute_score(report, cfg={"deny_licenses": ["gpl-3.0"]})
+    assert report.suspicious
+    assert any("denied by policy" in f for f in report.flags)
+
+
+def test_license_allow_policy():
+    reg = RegistryInfo(name="pkg", ecosystem="npm", license="GPL-3.0", found=True)
+    dep = Dependency(name="pkg", version="1.0.0", ecosystem="npm", manifest="m")
+    report = HealthReport(dependency=dep, registry=reg)
+    report = compute_score(report, cfg={"allow_licenses": ["mit", "apache-2.0"]})
+    assert any("not in allowlist" in f for f in report.flags)

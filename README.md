@@ -5,6 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
 
+<video src="docs/showcase/showcase.webm" controls width="100%"></video>
+
 DepDrift scans your project's dependency manifests, queries public registries, and computes a **health score (0-100)** for every dependency. It flags abandoned packages, bus-factor-1 maintainers, typosquats, yanked releases and missing licenses — and emits SARIF for GitHub Code Scanning.
 
 ```
@@ -107,6 +109,24 @@ jobs:
           sarif_file: depdrift.sarif
 ```
 
+## Configuration
+
+Create `.depdriftrc` (or `depdrift.json`) in your project root:
+
+```json
+{
+  "min_score": 60,
+  "ecosystems": ["npm", "pypi"],
+  "allowlist": ["lodash"],
+  "allow_licenses": ["mit", "apache-2.0"],
+  "deny_licenses": ["gpl-3.0"],
+  "rules": []
+}
+```
+
+- `allow_licenses` / `deny_licenses`: license policy. A dependency whose license is denied (or not in the allowlist) is flagged and scored lower.
+- Lockfile scans mark transitive dependencies and record `required_by` (shown as `via ...` in the table and in JSON output).
+
 ## How scoring works
 
 Each dependency gets a weighted score:
@@ -138,6 +158,8 @@ Grades: A (90+), B (75+), C (60+), D (40+), F (<40).
 - `--explain` flag for score breakdown.
 - `--watch` mode for continuous scanning.
 - Known-malicious package list + suspicious install-script content analysis.
+- License allow/deny policy via `.depdriftrc`.
+- Transitive dependency provenance (`required_by` / `via ...`).
 - `depdrift fix --apply` to write upgrades (with `.bak` backups).
 - Registry cache (`~/.cache/depdrift`) with `depdrift cache-clear`.
 - Improved typosquat detection (Unicode confusables).
