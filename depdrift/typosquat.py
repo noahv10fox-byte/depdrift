@@ -1,0 +1,91 @@
+"""Typosquatting detection."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+POPULAR: dict[str, list[str]] = {
+    "npm": [
+        "react", "lodash", "axios", "express", "moment", "chalk", "commander",
+        "debug", "uuid", "webpack", "babel", "eslint", "prettier", "typescript",
+        "jquery", "vue", "angular", "next", "nuxt", "svelte", "tailwindcss",
+        "bootstrap", "underscore", "async", "request", "bluebird", "socket.io",
+        "mongoose", "sequelize", "prisma", "dotenv", "cors", "helmet", "passport",
+        "jsonwebtoken", "bcrypt", "nodemon", "pm2",
+    ],
+    "pypi": [
+        "requests", "numpy", "pandas", "flask", "django", "fastapi", "scipy",
+        "matplotlib", "scikit-learn", "tensorflow", "torch", "pytest", "black",
+        "ruff", "mypy", "pydantic", "sqlalchemy", "celery", "redis", "boto3",
+        "pillow", "cryptography", "paramiko", "scrapy", "beautifulsoup4", "lxml",
+        "aiohttp", "httpx", "uvicorn", "gunicorn", "click", "typer", "rich",
+        "jinja2", "werkzeug", "starlette", "tqdm", "colorama", "python-dotenv",
+    ],
+    "go": ["gin", "cobra", "viper", "logrus", "echo", "mux", "testify"],
+    "cargo": ["serde", "tokio", "clap", "reqwest", "actix", "rocket", "axum",
+              "tracing", "anyhow", "thiserror", "rayon", "rand", "regex"],
+}
+
+# Homoglyph / confusable character map (common in typosquats)
+_CONFUSABLES = str.maketrans({
+    "0": "o", "1": "l", "3": "e", "5": "s", "7": "t",
+    "i": "l",
+})
+
+
+def _confusable_normalize(name: str) -> str:
+    # normalize confusable chars
+    out = name.lower()
+    for a, b in (("rn", "m"), ("vv", "w"), ("cl", "d")):
+        out = out.replace(a, b)
+    out = out.translate(_CONFUSABLES)
+    return out
+
+
+def _normalize(name: str) -> str:
+    n = name.lower()
+    # remove common separators
+    n = n.replace("-", "").replace("_", "").replace(".", "").replace("/", "")
+    n = _confusable_normalize(n)
+    return n
+
+
+def _levenshtein(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cost = 0 if ca == cb else 1
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost))
+        prev = cur
+    return prev[-1]
+
+
+def check(name: str, ecosystem: str) -> Optional[str]:
+    popular = POPULAR.get(ecosystem, [])
+    nname = _normalize(name)
+    popular_norms = {_normalize(p): p for p in popular}
+    if nname in popular_norms:
+        return None
+
+    best = None
+    best_dist = 3
+    for cand in popular:
+        cn = _normalize(cand)
+        if not cn or cn == nname:
+            continue
+        if abs(len(cn) - len(nname)) > 2:
+            continue
+        d = _levenshtein(nname, cn)
+        if 0 < d < best_dist:
+            best_dist = d
+            best = cand
+    if best is not None and 1 <= best_dist <= 2:
+        return best
+    return None

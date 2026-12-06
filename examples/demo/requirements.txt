@@ -1,0 +1,4 @@
+requests>=2.31.0
+numpy==1.26.0
+flask
+reqeusts==2.30.0

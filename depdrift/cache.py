@@ -1,0 +1,67 @@
+"""Simple on-disk TTL cache for registry lookups."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+CACHE_DIR = Path.home() / ".cache" / "depdrift"
+DEFAULT_TTL = 3600  # 1 hour
+
+
+def _key(ecosystem: str, name: str) -> str:
+    safe_eco = "".join(c for c in ecosystem if c.isalnum() or c in ("-", "_"))
+    safe = name.replace("/", "__").replace("\\", "__")
+    return f"{safe_eco}__{safe}.json"
+
+
+def get(ecosystem: str, name: str, ttl: int = DEFAULT_TTL) -> Optional[dict]:
+    p = CACHE_DIR / _key(ecosystem, name)
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if time.time() - data.get("_ts", 0) > ttl:
+        return None
+    return data.get("value")
+
+
+def set(ecosystem: str, name: str, value: Any) -> None:
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        p = CACHE_DIR / _key(ecosystem, name)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"_ts": time.time(), "value": value}, default=str), encoding="utf-8")
+        tmp.replace(p)
+    except OSError:
+        pass
+
+
+def clear() -> int:
+    n = 0
+    if CACHE_DIR.exists():
+        for f in CACHE_DIR.glob("*.json"):
+            try:
+                f.unlink()
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
+def _cve_key(ecosystem: str, name: str, version: str) -> tuple[str, str]:
+    return (f"cve:{ecosystem}", f"{name}@{version}")
+
+
+def get_cves(ecosystem: str, name: str, version: str, ttl: int = 86400) -> Optional[list]:
+    eco, key = _cve_key(ecosystem, name, version)
+    return get(eco, key, ttl=ttl)
+
+
+def set_cves(ecosystem: str, name: str, version: str, value: list) -> None:
+    eco, key = _cve_key(ecosystem, name, version)
+    set(eco, key, value)

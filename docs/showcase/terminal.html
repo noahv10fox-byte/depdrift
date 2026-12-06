@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DepDrift Showcase</title>
+<style>
+  body { margin:0; background:#0d1117; color:#c9d1d9; font-family: 'Consolas','Courier New',monospace; font-size:15px; }
+  .term { padding:24px 28px; max-width:1100px; margin:0 auto; }
+  .line { white-space:pre-wrap; line-height:1.5; }
+  .prompt { color:#58a6ff; }
+  .cmd { color:#f0f6fc; }
+  .out { color:#8b949e; }
+  .good { color:#3fb950; }
+  .warn { color:#d29922; }
+  .bad { color:#f85149; }
+  .title { color:#58a6ff; font-weight:bold; margin-bottom:8px; }
+  .cursor { display:inline-block; width:8px; height:16px; background:#f0f6fc; vertical-align:middle; animation:blink 1s step-end infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+</style>
+</head>
+<body>
+<div class="term" id="term"></div>
+<script>
+const term = document.getElementById('term');
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+const sequences = [
+  { cmd: "depdrift --version", out: "depdrift, version 0.2.0", cls:"good" },
+  { cmd: "depdrift scan .", out:
+`Found 2 manifest(s). Parsing...
+Resolving 9 unique dependencies...
+
++-----------------------------------------------------------------------------+
+| Package | Ecosystem | Version  | Score | Grade | Flags                     |
++-----------------------------------------------------------------------------+
+| react   | npm       | ^18.2.0  |    94 |   A   | ok                        |
+| lodash  | npm       | ^4.17.21 |    88 |   B   | ok                        |
+| flask   | pypi      | *        |    62 |   C   | single maintainer (bus..) |
+| axois   | npm       | ^1.6.0   |     0 |   F   | possible typosquat of..   |
++-----------------------------------------------------------------------------+
+
+Summary: 9 deps scanned, 1 unhealthy (<60), 0 abandoned, 1 suspicious.`, cls:"out" },
+  { cmd: "depdrift scan . --explain --top 1", out:
+`axois (0/100):
+   - possible typosquat of 'axios'
+   - package not found in registry
+   - penalty: typosquat -40
+   - penalty: not found -> 0`, cls:"bad" },
+  { cmd: "depdrift scan . -f json -o report.json", out: "Wrote JSON to report.json", cls:"good" },
+  { cmd: "depdrift scan . -f sbom -o sbom.json", out: "Wrote SBOM to sbom.json", cls:"good" },
+  { cmd: "depdrift fix .", out: "No upgrades suggested.", cls:"good" },
+  { cmd: "depdrift badge .", out: "https://img.shields.io/badge/depdrift-94%2F100-brightgreen", cls:"good" },
+  { cmd: "depdrift baseline . -o baseline.json", out: "Baseline saved to baseline.json (9 deps)", cls:"good" },
+  { cmd: "depdrift diff . --baseline baseline.json", out: "No changes vs baseline.", cls:"good" },
+];
+
+async function typeLine(text, speed=28) {
+  const line = document.createElement('div');
+  line.className = 'line';
+  const prompt = document.createElement('span');
+  prompt.className = 'prompt';
+  prompt.textContent = '$ ';
+  const cmd = document.createElement('span');
+  cmd.className = 'cmd';
+  line.appendChild(prompt);
+  line.appendChild(cmd);
+  term.appendChild(line);
+  for (const ch of text) {
+    cmd.textContent += ch;
+    await sleep(speed);
+  }
+  await sleep(200);
+}
+
+async function showOut(text, cls) {
+  const pre = document.createElement('pre');
+  pre.className = 'line ' + cls;
+  pre.textContent = text;
+  term.appendChild(pre);
+  await sleep(600);
+}
+
+async function run() {
+  const banner = document.createElement('pre');
+  banner.className = 'line';
+  banner.style.color = '#58a6ff';
+  banner.textContent = `#### ###  ###  #### ###  #### #### ###   ##  ###  
+#     #   #  # #    #  # #    #    #  # #  #  #   
+#     #   ###  ###  ###  ###  ###  ###  ####  #   
+#     #   #  # #    # #  #       # #    #  #  #   
+#### ###  ###  #### #  # #### #### #    #  # ###  
+  ; dev by 15 yrs old student`;
+  term.appendChild(banner);
+  await sleep(900);
+  const title = document.createElement('div');
+  title.className = 'title';
+  title.textContent = 'DepDrift v0.2.0 — supply-chain health scanner';
+  term.appendChild(title);
+  await sleep(800);
+  for (const s of sequences) {
+    await typeLine(s.cmd);
+    await showOut(s.out, s.cls);
+    await sleep(500);
+  }
+  const end = document.createElement('div');
+  end.className = 'line good';
+  end.textContent = '\nScan complete. Press Ctrl+C to exit.';
+  term.appendChild(end);
+}
+
+run();
+</script>
+</body>
+</html>

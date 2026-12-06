@@ -1,0 +1,45 @@
+name: "DepDrift Scan"
+description: "Scan dependency manifests for abandoned and suspicious packages"
+inputs:
+  path:
+    description: "Path to scan"
+    required: false
+    default: "."
+  min-score:
+    description: "Fail if any dependency scores below this threshold"
+    required: false
+    default: "60"
+  format:
+    description: "Output format: table, json, sarif"
+    required: false
+    default: "sarif"
+  output:
+    description: "Output file"
+    required: false
+    default: "depdrift.sarif"
+  python-version:
+    description: "Python version"
+    required: false
+    default: "3.11"
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install DepDrift
+      shell: bash
+      run: pip install depdrift
+    - name: Run DepDrift
+      shell: bash
+      env:
+        DEPDRIFT_PATH: ${{ inputs.path }}
+        DEPDRIFT_MIN_SCORE: ${{ inputs.min-score }}
+        DEPDRIFT_FORMAT: ${{ inputs.format }}
+        DEPDRIFT_OUTPUT: ${{ inputs.output }}
+      run: |
+        depdrift scan "$DEPDRIFT_PATH" --min-score "$DEPDRIFT_MIN_SCORE" -f "$DEPDRIFT_FORMAT" -o "$DEPDRIFT_OUTPUT"
+branding:
+  icon: "shield"
+  color: "green"

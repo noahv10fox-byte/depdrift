@@ -1,0 +1,51 @@
+"""Go module proxy client."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from urllib.parse import quote
+
+import requests
+
+from ..models import RegistryInfo
+from .base import BaseRegistry, is_safe_package_name
+
+GO_PROXY = "https://proxy.golang.org"
+
+
+class GoRegistry(BaseRegistry):
+    ecosystem = "go"
+
+    def fetch(self, name: str) -> RegistryInfo:
+        info = RegistryInfo(name=name, ecosystem=self.ecosystem)
+        if not is_safe_package_name(name):
+            info.found = False
+            info.error = "invalid package name"
+            return info
+        qname = quote(name, safe="/")
+        try:
+            r = requests.get(f"{GO_PROXY}/{qname}/@latest", timeout=15)
+            if r.status_code == 404:
+                info.found = False
+                info.error = "not found in Go module proxy"
+                return info
+            r.raise_for_status()
+            data = r.json()
+        except Exception as e:  # noqa: BLE001
+            info.found = False
+            info.error = str(e)
+            return info
+
+        info.found = True
+        info.latest_version = data.get("Version")
+        t = data.get("Time")
+        if t:
+            try:
+                info.published_at = datetime.fromisoformat(t.replace("Z", "+00:00"))
+            except (ValueError, AttributeError):
+                pass
+        # Go has no maintainer/download counts in proxy; keep neutral
+        info.maintainers = []
+        info.weekly_downloads = None
+        info.license = None
+        return info

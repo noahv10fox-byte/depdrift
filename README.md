@@ -1,0 +1,166 @@
+# DepDrift
+
+**Detect abandoned, unmaintained and suspicious dependencies before they become a supply-chain incident.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
+
+DepDrift scans your project's dependency manifests, queries public registries, and computes a **health score (0-100)** for every dependency. It flags abandoned packages, bus-factor-1 maintainers, typosquats, yanked releases and missing licenses — and emits SARIF for GitHub Code Scanning.
+
+```
+$ depdrift scan .
+
+Found 2 manifest(s). Parsing...
+Resolving 9 unique dependencies...
+
++-----------------------------------------------------------------------------+
+| Package  | Ecosystem | Version  | Score | Grade | Flags                     |
++-----------------------------------------------------------------------------+
+| react    | npm       | ^18.2.0  |    94 |   A   | ok                        |
+| lodash   | npm       | ^4.17.21 |    88 |   B   | ok                        |
+| axois    | npm       | ^1.6.0   |     0 |   F   | possible typosquat of ... |
++-----------------------------------------------------------------------------+
+
+Summary: 9 deps scanned, 1 unhealthy (<60), 0 abandoned, 1 suspicious.
+```
+
+## Why DepDrift?
+
+Most dependency tools tell you **"there is a CVE"**. DepDrift tells you **"this dependency is dying"** — before the CVE exists:
+
+- A maintainer who stopped publishing 2 years ago.
+- A package with a single maintainer and 50 weekly downloads.
+- A typosquat (`axois` instead of `axios`) sitting in your `package.json`.
+- A yanked release you accidentally pinned.
+
+These are the signals behind real supply-chain incidents (XZ Utils, `event-stream`, `ua-parser-js`). DepDrift surfaces them in seconds, offline-capable, with no account required.
+
+## Features
+
+- **Multi-ecosystem**: npm, PyPI, Go modules, Cargo (Rust).
+- **Manifests + lockfiles**: `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, plus `package-lock.json`, `poetry.lock`, `Cargo.lock`, `go.sum` (transitive deps).
+- **Health score 0-100** with letter grade (A-F), combining recency, maintainer count, popularity, license, registry presence and yanked status.
+- **Typosquatting detection** against curated lists of popular packages (Levenshtein + normalization).
+- **Offline mode** (`--no-network`) for air-gapped environments.
+- **Output formats**: pretty table, JSON, SARIF 2.1.0 (GitHub Code Scanning).
+- **CI-friendly**: `--min-score` exits non-zero so you can gate PRs.
+- **No account, no cloud, no telemetry.**
+
+## Install
+
+```bash
+pip install depdrift
+```
+
+Or run from source:
+
+```bash
+git clone https://github.com/noahv10fox-byte/depdrift.git
+cd depdrift
+pip install -e .
+```
+
+## Usage
+
+```bash
+# Scan current directory
+depdrift scan
+
+# Scan a path
+depdrift scan ./my-project
+
+# Offline (no registry calls)
+depdrift scan . --no-network
+
+# JSON output
+depdrift scan . -f json -o report.json
+
+# SARIF for GitHub Code Scanning
+depdrift scan . -f sarif -o depdrift.sarif
+
+# Gate PRs: fail if any dependency scores below 60
+depdrift scan . --min-score 60
+
+# Only npm
+depdrift scan . --ecosystem npm
+```
+
+## GitHub Action
+
+Add to `.github/workflows/depdrift.yml`:
+
+```yaml
+name: DepDrift
+on: [push, pull_request]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install depdrift
+      - run: depdrift scan . --min-score 60 -f sarif -o depdrift.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: depdrift.sarif
+```
+
+## How scoring works
+
+Each dependency gets a weighted score:
+
+| Signal | Weight | What it measures |
+|---|---|---|
+| Recent release | 30% | Days since last published version |
+| Maintainer count | 20% | Bus factor (1 maintainer = low) |
+| Weekly downloads | 15% | Popularity / community trust |
+| Registry presence | 15% | Found in npm/PyPI/... |
+| License declared | 10% | Has an OSS license |
+| Not yanked | 10% | Latest release not deprecated |
+
+Hard penalties: typosquat (-40), yanked (-25), not found (0).
+
+Grades: A (90+), B (75+), C (60+), D (40+), F (<40).
+
+## New in 0.2.0
+
+- Cargo (Rust) support + crates.io client.
+- CVE detection via OSV.dev with severity and fixed-version hints.
+- Lockfile parsing for transitive dependencies.
+- `depdrift fix` — suggest safe upgrades.
+- `depdrift diff` / `depdrift baseline` — regression detection.
+- `depdrift badge` — shields.io badge URL.
+- `depdrift init-hook` — pre-commit hook generator.
+- CycloneDX SBOM export (`-f sbom`).
+- `.depdriftrc` config file (allowlist, min_score, ecosystems).
+- `--explain` flag for score breakdown.
+- `--watch` mode for continuous scanning.
+- Known-malicious package list + suspicious install-script content analysis.
+- `depdrift fix --apply` to write upgrades (with `.bak` backups).
+- Registry cache (`~/.cache/depdrift`) with `depdrift cache-clear`.
+- Improved typosquat detection (Unicode confusables).
+- Ecosystem-specific scoring weights.
+- Docker image + PyPI release workflow.
+
+## Roadmap
+
+- [ ] GitHub dependency graph integration
+- [ ] VS Code extension
+- [ ] Malware-list integration (Phylum/Socket)
+- [ ] Install-script deep analysis
+- [ ] SLSA reproducibility checks
+
+## Contributing
+
+PRs welcome. Run tests:
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

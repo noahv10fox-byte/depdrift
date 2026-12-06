@@ -1,0 +1,93 @@
+"""PyPI registry client."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from urllib.parse import quote
+
+import requests
+
+from ..models import Maintainer, RegistryInfo
+from .base import BaseRegistry, is_safe_package_name
+
+PYPI_API = "https://pypi.org/pypi"
+PYPISTATS = "https://pypistats.org/api/packages"
+
+
+class PyPIRegistry(BaseRegistry):
+    ecosystem = "pypi"
+
+    def fetch(self, name: str) -> RegistryInfo:
+        info = RegistryInfo(name=name, ecosystem=self.ecosystem)
+        if not is_safe_package_name(name):
+            info.found = False
+            info.error = "invalid package name"
+            return info
+        qname = quote(name, safe="")
+        try:
+            r = requests.get(f"{PYPI_API}/{qname}/json", timeout=15)
+            if r.status_code == 404:
+                info.found = False
+                info.error = "not found in PyPI"
+                return info
+            r.raise_for_status()
+            data = r.json()
+        except Exception as e:  # noqa: BLE001
+            info.found = False
+            info.error = str(e)
+            return info
+
+        info.found = True
+        meta = data.get("info", {})
+        info.latest_version = meta.get("version")
+        info.description = meta.get("summary")
+        info.homepage = meta.get("home_page") or meta.get("project_url")
+        info.license = meta.get("license")
+        info.repository = (meta.get("project_urls") or {}).get("Source") or (meta.get("project_urls") or {}).get("Repository")
+
+        # maintainers
+        maints = []
+        author = meta.get("author")
+        if author:
+            maints.append(Maintainer(author, meta.get("author_email")))
+        maintainer = meta.get("maintainer")
+        if maintainer and maintainer != author:
+            maints.append(Maintainer(maintainer, meta.get("maintainer_email")))
+        info.maintainers = maints
+
+        # release time from releases
+        releases = data.get("releases", {})
+        ver = info.latest_version
+        if ver and ver in releases and releases[ver]:
+            upload = releases[ver][0].get("upload_time_iso_8601") or releases[ver][0].get("upload_time")
+            try:
+                info.published_at = datetime.fromisoformat(upload.replace("Z", "+00:00"))
+            except (ValueError, AttributeError):
+                pass
+        # first published: earliest release upload_time
+        first = None
+        for files in releases.values():
+            if not files:
+                continue
+            t = files[0].get("upload_time_iso_8601") or files[0].get("upload_time")
+            try:
+                dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
+                if first is None or dt < first:
+                    first = dt
+            except (ValueError, AttributeError):
+                continue
+        info.first_published_at = first
+
+        # yanked?
+        if ver and ver in releases and releases[ver]:
+            info.yanked = bool(releases[ver][0].get("yanked", False))
+
+        # weekly downloads via pypistats (best effort)
+        try:
+            dr = requests.get(f"{PYPISTATS}/{qname}/recent", timeout=15)
+            if dr.ok:
+                info.weekly_downloads = dr.json().get("data", {}).get("last_week")
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        return info

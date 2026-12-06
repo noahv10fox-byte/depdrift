@@ -1,0 +1,2 @@
+requests>=2.31.0
+axois==1.0.0
