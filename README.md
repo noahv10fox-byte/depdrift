@@ -52,11 +52,11 @@ These are the signals behind real supply-chain incidents (XZ Utils, `event-strea
 ## Features
 
 - **Multi-ecosystem**: npm, PyPI, Go modules, Cargo (Rust).
-- **Manifests + lockfiles**: `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, plus `package-lock.json`, `poetry.lock`, `Cargo.lock`, `go.sum` (transitive deps).
+- **Manifests + lockfiles**: `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, plus `package-lock.json`, `poetry.lock`, and `Cargo.lock`. Go dependencies come from `go.mod`; `go.sum` is not treated as a lockfile because it can contain checksums for versions not selected by the current module graph.
 - **Health score 0-100** with letter grade (A-F), combining recency, maintainer count, popularity, license, registry presence and yanked status.
 - **Typosquatting detection** against curated lists of popular packages (Levenshtein + normalization).
 - **Offline mode** (`--no-network`) for air-gapped environments.
-- **Output formats**: pretty table, JSON, SARIF 2.1.0 (GitHub Code Scanning).
+- **Output formats**: pretty table, JSON, SARIF 2.1.0 (GitHub Code Scanning), CycloneDX SBOM.
 - **CI-friendly**: `--min-score` exits non-zero so you can gate PRs.
 - **No account, no cloud, no telemetry.**
 
@@ -109,6 +109,9 @@ on: [push, pull_request]
 jobs:
   scan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -138,6 +141,9 @@ Create `.depdriftrc` (or `depdrift.json`) in your project root:
 
 - `allow_licenses` / `deny_licenses`: license policy. A dependency whose license is denied (or not in the allowlist) is flagged and scored lower.
 - Lockfile scans mark transitive dependencies and record `required_by` (shown as `via ...` in the table and in JSON output).
+- When registry or vulnerability data is unavailable, DepDrift reports it as unknown rather than treating a failed request as proof that a package is missing or safe.
+- Local path/workspace dependencies are excluded from public registry checks. Git, URL, and custom-registry dependencies are reported as unverified instead of being matched to an unrelated public package.
+- Vulnerability lookups use lockfile-resolved versions or exact declared pins. For Go, `go.mod` requirements are not treated as selected versions because minimal version selection can choose a newer module; without a resolved Go graph, CVE status remains unknown.
 
 ## How scoring works
 
@@ -145,16 +151,21 @@ Each dependency gets a weighted score:
 
 | Signal | Weight | What it measures |
 |---|---|---|
-| Recent release | 30% | Days since last published version |
-| Maintainer count | 20% | Bus factor (1 maintainer = low) |
-| Weekly downloads | 15% | Popularity / community trust |
-| Registry presence | 15% | Found in npm/PyPI/... |
-| License declared | 10% | Has an OSS license |
-| Not yanked | 10% | Latest release not deprecated |
+| Signal | npm | PyPI | Cargo | Go |
+|---|---:|---:|---:|---:|
+| Recent release | 28% | 28% | 26% | 26% |
+| Maintainer count | 18% | 16% | 18% | 14% |
+| Weekly downloads | 15% | 15% | 14% | 12% |
+| Registry presence | 15% | 15% | 16% | 18% |
+| License declared | 10% | 12% | 12% | 12% |
+| Not yanked | 6% | 6% | 6% | 6% |
+| No known CVEs | 8% | 8% | 8% | 12% |
 
 Hard penalties: typosquat (-40), yanked (-25), not found (0).
 
 Grades: A (90+), B (75+), C (60+), D (40+), F (<40).
+
+Some registries do not expose verified maintainer identities or weekly download counts. Those signals remain unknown and are scored neutrally; PyPI author fields are not treated as maintainer accounts.
 
 ## New in 0.2.0
 

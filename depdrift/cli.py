@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import time
 from pathlib import Path
 from typing import List
+from urllib.parse import urlsplit
 
 import click
 from rich.console import Console
@@ -15,14 +17,15 @@ from rich.console import Console
 from . import __version__
 from .cache import clear as cache_clear
 from .config import load_config
-from .models import Dependency, HealthReport
-from .output import console_report, to_json, to_sarif, to_sbom
+from .models import Dependency, HealthReport, RegistryInfo
+from .output import console_report, to_badge, to_json, to_sarif, to_sbom
 from .parsers import ALL_PARSERS, PARSERS
 from .plugins import apply_rules
 from .registries.base import make_registry
 from .registries.osv import fetch_cves
 from .scoring import compute_score
 from .typosquat import check as typosquat_check
+from .versions import known_package_version
 
 console = Console()
 
@@ -54,6 +57,30 @@ def _print_banner() -> None:
     console.print("  ; dev by 15 yrs old student", style="dim italic")
 
 
+def _write_text(path, content: str) -> None:
+    try:
+        Path(path).write_text(content, encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise click.ClickException(f"cannot write {path}: {exc}") from exc
+
+
+def _validate_output_paths(root: Path, outputs, config_path=None) -> None:
+    inputs = {manifest.resolve() for manifest in _collect_manifests(root)}
+    config_root = root if root.is_dir() else root.parent
+    inputs.update(
+        (config_root / name).resolve()
+        for name in (".depdriftrc", ".depdriftrc.json", "depdrift.json", ".npmrc")
+        if (config_root / name).exists()
+    )
+    if config_path:
+        inputs.add(Path(config_path).resolve())
+    output_paths = [Path(path).resolve() for path in outputs if path]
+    if len(set(output_paths)) != len(output_paths):
+        raise click.ClickException("output files must be different paths")
+    if any(output in inputs for output in output_paths):
+        raise click.ClickException("refusing to overwrite a scanned manifest or configuration file")
+
+
 def _collect_manifests(root: Path, include_lockfiles: bool = True) -> List[Path]:
     manifests = []
     if root.is_file():
@@ -73,13 +100,168 @@ def _collect_manifests(root: Path, include_lockfiles: bool = True) -> List[Path]
 
 
 def _parse_all(manifests: List[Path]) -> List[Dependency]:
+    def dependency_key(dep: Dependency) -> tuple[str, str]:
+        name = dep.name if dep.ecosystem == "go" else dep.name.lower()
+        return dep.ecosystem, name
+
     deps: List[Dependency] = []
     for m in manifests:
         for cls in ALL_PARSERS:
             if cls.matches(str(m)):
-                deps.extend(cls().parse(str(m)))
+                try:
+                    deps.extend(cls().parse(str(m)))
+                except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
+                    raise click.ClickException(f"Could not parse {m}: {exc}") from exc
                 break
-    return deps
+    lock_names = {"package-lock.json", "poetry.lock", "cargo.lock"}
+    locked = [d for d in deps if Path(d.manifest).name.lower() in lock_names]
+    declarations = [d for d in deps if Path(d.manifest).name.lower() not in lock_names]
+    locked_names = {dependency_key(d) for d in locked}
+    declared_by_name = {}
+    for declaration in declarations:
+        key = dependency_key(declaration)
+        declared_by_name.setdefault(key, []).append(declaration)
+    for d in locked:
+        matching = declared_by_name.get(dependency_key(d), [])
+        if any(declaration.direct for declaration in matching):
+            d.direct = True
+            d.transitive = False
+        if any(declaration.local for declaration in matching):
+            d.local = True
+            d.source = "path"
+        elif not d.source:
+            d.source = next(
+                (declaration.source for declaration in matching if declaration.source),
+                None,
+            )
+    # A lockfile is authoritative for versions; retain declaration-only packages
+    # when the lockfile does not contain them.
+    deps = locked + [
+        d for d in declarations
+        if dependency_key(d) not in locked_names
+    ]
+    unique = {}
+    for dep in deps:
+        key = (*dependency_key(dep), dep.resolved_version or dep.version)
+        if key not in unique:
+            unique[key] = dep
+        else:
+            existing = unique[key]
+            existing.direct = existing.direct or dep.direct
+            existing.transitive = not existing.direct
+            existing.local = existing.local or dep.local
+            if not existing.source:
+                existing.source = dep.source
+            for parent in dep.required_by:
+                if parent not in existing.required_by:
+                    existing.required_by.append(parent)
+    return list(unique.values())
+
+
+def _apply_npm_registry_sources(root: Path, deps: List[Dependency]) -> None:
+    project_root = root if root.is_dir() else root.parent
+    settings_cache = {}
+    for dep in deps:
+        if dep.ecosystem != "npm" or dep.local or dep.source:
+            continue
+        directory = Path(dep.manifest).resolve().parent
+        directories = []
+        current = directory
+        while current == project_root or current.is_relative_to(project_root):
+            directories.append(current)
+            if current == project_root:
+                break
+            current = current.parent
+
+        default_custom = False
+        scoped_custom = {}
+        for current in reversed(directories):
+            if current not in settings_cache:
+                path = current / ".npmrc"
+                settings = []
+                if path.exists():
+                    try:
+                        settings = path.read_text(encoding="utf-8").splitlines()
+                    except (OSError, UnicodeError) as exc:
+                        raise click.ClickException(f"cannot read {path}: {exc}") from exc
+                settings_cache[current] = settings
+            for raw in settings_cache[current]:
+                line = raw.strip()
+                if not line or line.startswith(("#", ";")) or "=" not in line:
+                    continue
+                key, value = (part.strip() for part in line.split("=", 1))
+                if key == "registry":
+                    default_custom = not _is_public_npm_registry(value)
+                elif key.startswith("@") and key.endswith(":registry"):
+                    scope = key[:-len(":registry")].lower()
+                    scoped_custom[scope] = not _is_public_npm_registry(value)
+
+        package_scope = dep.name.split("/", 1)[0].lower() if dep.name.startswith("@") else None
+        custom = scoped_custom.get(package_scope, default_custom) if package_scope else default_custom
+        if custom:
+            dep.source = "custom-registry"
+
+
+def _is_public_npm_registry(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        return (
+            parsed.scheme.lower() == "https"
+            and parsed.hostname is not None
+            and parsed.hostname.lower() == "registry.npmjs.org"
+            and parsed.port in (None, 443)
+            and parsed.path in {"", "/"}
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
+
+def _validate_config(cfg: dict) -> None:
+    list_keys = ("allowlist", "allow_licenses", "deny_licenses", "ecosystems")
+    for key in list_keys:
+        if key in cfg and (not isinstance(cfg[key], list) or
+                           any(not isinstance(value, str) for value in cfg[key])):
+            raise ValueError(f"configuration field '{key}' must be a list of strings")
+    if "min_score" in cfg and (
+        not isinstance(cfg["min_score"], int) or isinstance(cfg["min_score"], bool)
+        or not 0 <= cfg["min_score"] <= 100
+    ):
+        raise ValueError("configuration field 'min_score' must be an integer from 0 to 100")
+    if "ecosystems" in cfg and any(
+        ecosystem not in {"npm", "pypi", "go", "cargo"} for ecosystem in cfg["ecosystems"]
+    ):
+        raise ValueError("configuration field 'ecosystems' contains an unsupported ecosystem")
+    if "rules" in cfg and (
+        not isinstance(cfg["rules"], list) or any(not isinstance(rule, dict) for rule in cfg["rules"])
+    ):
+        raise ValueError("configuration field 'rules' must be a list of objects")
+    for index, rule in enumerate(cfg.get("rules", [])):
+        if "max_score" in rule and (
+            not isinstance(rule["max_score"], int) or isinstance(rule["max_score"], bool)
+            or not 0 <= rule["max_score"] <= 100
+        ):
+            raise ValueError(f"rules[{index}].max_score must be an integer from 0 to 100")
+        if "ecosystem" in rule and (
+            not isinstance(rule["ecosystem"], str)
+            or rule["ecosystem"] not in {"npm", "pypi", "go", "cargo"}
+        ):
+            raise ValueError(f"rules[{index}].ecosystem is not supported")
+        for key in ("name_contains", "flag"):
+            if key in rule and not isinstance(rule[key], str):
+                raise ValueError(f"rules[{index}].{key} must be a string")
+        if "suspicious" in rule and not isinstance(rule["suspicious"], bool):
+            raise ValueError(f"rules[{index}].suspicious must be a boolean")
+
+
+def _load_config(root: Path) -> dict:
+    try:
+        cfg = load_config(root)
+        _validate_config(cfg)
+        return cfg
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
@@ -88,63 +270,60 @@ def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
     if not manifests:
         return []
     deps = _parse_all(manifests)
+    _apply_npm_registry_sources(root, deps)
     if ecosystem_filter:
         eco_set = set(ecosystem_filter)
         deps = [d for d in deps if d.ecosystem in eco_set]
     # dedupe
-    seen = set()
-    unique = []
-    for d in deps:
-        key = (d.ecosystem, d.name.lower())
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(d)
-    deps = unique
-
     # allowlist from config
-    allow = set(cfg.get("allowlist", []) or [])
+    allow = {str(n).lower() for n in (cfg.get("allowlist", []) or [])}
     if allow:
-        deps = [d for d in deps if d.name not in allow]
+        deps = [d for d in deps if d.name.lower() not in allow]
 
     from concurrent.futures import ThreadPoolExecutor
 
     def _process_one(d: Dependency) -> HealthReport:
         reg = None
-        if not no_network:
-            try:
-                reg = make_registry(d.ecosystem).fetch_cached(d.name, use_cache=use_cache)
-            except Exception as e:  # noqa: BLE001
-                from .models import RegistryInfo
-                reg = RegistryInfo(name=d.name, ecosystem=d.ecosystem, found=False, error=str(e))
+        if d.local:
+            reg = RegistryInfo(name=d.name, ecosystem=d.ecosystem, found=None,
+                               error="local dependency")
+        elif d.source:
+            reg = RegistryInfo(name=d.name, ecosystem=d.ecosystem, found=None,
+                               error="non-registry dependency source")
         else:
-            from .models import RegistryInfo
-            reg = RegistryInfo(name=d.name, ecosystem=d.ecosystem, found=False, error="offline mode")
+            reg = make_registry(d.ecosystem).fetch_cached(
+                d.name, use_cache=use_cache, allow_network=not no_network
+            )
+        if reg and not d.local:
+            installed_version = d.resolved_version or d.version
+            if installed_version in reg.yanked_versions:
+                reg.yanked = reg.yanked_versions[installed_version]
+            elif installed_version != reg.latest_version:
+                reg.yanked = None
+            if installed_version in reg.install_scripts_by_version:
+                reg.install_scripts = reg.install_scripts_by_version[installed_version]
+            elif installed_version != reg.latest_version:
+                reg.install_scripts = []
 
         report = HealthReport(dependency=d, registry=reg)
-        report.typosquat_candidate = typosquat_check(d.name, d.ecosystem)
-        ver = (d.resolved_version or d.version or "").strip()
-        is_concrete = ver and not any(c in ver for c in "^~>=<* ")
-        if is_concrete:
-            try:
-                report.cves = fetch_cves(d.name, d.ecosystem, ver,
-                                        use_cache=use_cache,
-                                        allow_network=not no_network)
-            except Exception:  # noqa: BLE001
-                report.cves = []
+        report.typosquat_candidate = None if d.local else typosquat_check(d.name, d.ecosystem)
+        vulnerability_version = known_package_version(d)
+        if vulnerability_version:
+            cves = fetch_cves(d.name, d.ecosystem, vulnerability_version,
+                              use_cache=use_cache,
+                              allow_network=not no_network)
+            report.cves = cves or []
+            report.cves_known = cves is not None
         else:
             report.cves = []
+            report.cves_known = False
         compute_score(report, cfg)
         return report
 
     max_workers = min(8, len(deps)) if deps else 1
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         reports = list(ex.map(_process_one, deps))
-    try:
-        reports = apply_rules(reports, cfg)
-    except Exception:  # noqa: BLE001, S110
-        pass
-    return reports
+    return apply_rules(reports, cfg)
 
 
 @click.group()
@@ -157,10 +336,10 @@ def main():
 @click.argument("path", default=".", type=click.Path(exists=True))
 @click.option("-f", "--format", "fmt", type=click.Choice(["table", "json", "sarif", "sbom"]), default="table", help="Output format.")
 @click.option("-o", "--output", "out_file", type=click.Path(), default=None, help="Write output to file.")
-@click.option("--min-score", type=int, default=None, help="Exit with code 1 if any dependency scores below this threshold.")
-@click.option("--ecosystem", "ecosystems", multiple=True, help="Filter to ecosystem(s): npm, pypi, go, cargo.")
+@click.option("--min-score", type=click.IntRange(0, 100), default=None, help="Exit with code 1 if any dependency scores below this threshold.")
+@click.option("--ecosystem", "ecosystems", multiple=True, type=click.Choice(["npm", "pypi", "go", "cargo"]), help="Filter to ecosystem(s): npm, pypi, go, cargo.")
 @click.option("--no-network", is_flag=True, help="Skip registry lookups (offline mode).")
-@click.option("--top", type=int, default=None, help="Show only the N lowest-scoring dependencies.")
+@click.option("--top", type=click.IntRange(min=0), default=None, help="Show only the N lowest-scoring dependencies.")
 @click.option("--explain", is_flag=True, help="Show score explanation per dependency.")
 @click.option("--no-cache", is_flag=True, help="Disable registry cache.")
 @click.option("--sbom-out", type=click.Path(), default=None, help="Also write a CycloneDX SBOM to this file.")
@@ -169,91 +348,119 @@ def main():
 @click.option("--no-lockfiles", is_flag=True, help="Skip lockfiles (scan direct manifests only).")
 def scan(path, fmt, out_file, min_score, ecosystems, no_network, top, explain, no_cache, sbom_out, watch, config_path, no_lockfiles):
     """Scan a project for abandoned/suspicious dependencies."""
-    _print_banner()
     root = Path(path).resolve()
-    cfg = {}
-    if config_path:
-        try:
-            cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+    try:
+        if config_path:
+            cfg_data = json.loads(Path(config_path).read_text(encoding="utf-8"))
+            if not isinstance(cfg_data, dict):
+                raise ValueError("configuration must be a JSON object")
+            cfg = cfg_data
+        else:
             cfg = load_config(root)
-    else:
-        cfg = load_config(root)
+        _validate_config(cfg)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _validate_output_paths(root, [out_file, sbom_out], config_path)
 
     # apply config defaults
     if min_score is None:
         min_score = cfg.get("min_score")
+    if min_score is not None:
+        try:
+            min_score = click.IntRange(0, 100).convert(min_score, None, None)
+        except click.BadParameter as exc:
+            raise click.ClickException(f"invalid min_score: {exc}") from exc
     if not ecosystems and cfg.get("ecosystems"):
         ecosystems = tuple(cfg["ecosystems"])
+    if any(eco not in {"npm", "pypi", "go", "cargo"} for eco in ecosystems):
+        raise click.ClickException("unsupported ecosystem; choose npm, pypi, go, or cargo")
+    status_console = Console(stderr=fmt in {"json", "sarif", "sbom"} and not out_file)
 
     def run_once():
         reports = _scan(root, no_network, not no_cache, ecosystems, cfg,
                         include_lockfiles=not no_lockfiles)
-        if not reports:
-            manifests = _collect_manifests(root)
-            if not manifests:
-                console.print("[yellow]No supported manifests found.[/yellow]")
-                return 0
-            console.print("[yellow]No dependencies found.[/yellow]")
-            return 0
-        if top is not None:
-            reports = sorted(reports, key=lambda r: r.score)[:top]
-
+        if min_score is not None:
+            failing = [
+                r for r in reports
+                if r.score < min_score
+                and not (r.registry and r.registry.error == "local dependency")
+                and not (
+                    r.registry and r.registry.found is None
+                    and r.registry.error not in {
+                        "offline mode", "non-registry dependency source", "local dependency"
+                    }
+                )
+            ]
+        else:
+            failing = []
+        visible = sorted(reports, key=lambda r: r.score)[:top] if top is not None else reports
         if fmt == "table":
-            console_report(reports, console, explain=explain)
+            if not out_file:
+                _print_banner()
+            if not _collect_manifests(root) and not out_file:
+                status_console.print("[yellow]No supported manifests found.[/yellow]")
+            elif out_file:
+                buffer = io.StringIO()
+                console_report(visible, Console(file=buffer, force_terminal=False), explain=explain)
+                _write_text(out_file, buffer.getvalue())
+                status_console.print(f"[green]Wrote table to {out_file}[/green]")
+            else:
+                console_report(visible, console, explain=explain)
         elif fmt == "json":
-            out = to_json(reports)
+            out = to_json(visible)
             if out_file:
-                Path(out_file).write_text(out, encoding="utf-8")
-                console.print(f"[green]Wrote JSON to {out_file}[/green]")
+                _write_text(out_file, out)
+                status_console.print(f"[green]Wrote JSON to {out_file}[/green]")
             else:
                 print(out)
         elif fmt == "sarif":
-            out = json.dumps(to_sarif(reports), indent=2)
+            sarif_threshold = min_score if min_score is not None else 60
+            out = json.dumps(to_sarif(visible, root, sarif_threshold), indent=2)
             if out_file:
-                Path(out_file).write_text(out, encoding="utf-8")
-                console.print(f"[green]Wrote SARIF to {out_file}[/green]")
+                _write_text(out_file, out)
+                status_console.print(f"[green]Wrote SARIF to {out_file}[/green]")
             else:
                 print(out)
         elif fmt == "sbom":
-            out = json.dumps(to_sbom(reports), indent=2)
+            out = json.dumps(to_sbom(visible), indent=2)
             if out_file:
-                Path(out_file).write_text(out, encoding="utf-8")
-                console.print(f"[green]Wrote SBOM to {out_file}[/green]")
+                _write_text(out_file, out)
+                status_console.print(f"[green]Wrote SBOM to {out_file}[/green]")
             else:
                 print(out)
 
         if sbom_out:
-            Path(sbom_out).write_text(json.dumps(to_sbom(reports), indent=2), encoding="utf-8")
-            console.print(f"[green]Wrote SBOM to {sbom_out}[/green]")
+            _write_text(sbom_out, json.dumps(to_sbom(reports), indent=2))
+            status_console.print(f"[green]Wrote SBOM to {sbom_out}[/green]")
 
-        if min_score is not None:
-            failing = [r for r in reports if r.score < min_score]
-            if failing:
-                console.print(f"[red]{len(failing)} dependency(ies) below min score {min_score}.[/red]")
-                return 1
+        if failing:
+            status_console.print(f"[red]{len(failing)} dependency(ies) below min score {min_score}.[/red]")
+            return 1
         return 0
 
+    if watch and fmt != "table":
+        raise click.ClickException("--watch currently supports table output only")
     if watch:
-        console.print("[dim]Watching for changes... (Ctrl+C to stop)[/dim]")
-        last_mtime = 0
+        status_console.print("[dim]Watching for changes... (Ctrl+C to stop)[/dim]")
+        last_snapshot = None
+        status = 0
         try:
             while True:
-                mtimes = []
+                snapshot = {}
                 for m in _collect_manifests(root):
                     try:
-                        mtimes.append(m.stat().st_mtime)
+                        stat = m.stat()
+                        snapshot[str(m)] = (stat.st_mtime_ns, stat.st_size)
                     except OSError:
                         pass
-                cur = max(mtimes) if mtimes else 0
-                if cur != last_mtime:
-                    last_mtime = cur
-                    console.print("\n[bold]--- re-scan ---[/bold]")
-                    run_once()
+                if snapshot != last_snapshot:
+                    last_snapshot = snapshot
+                    status_console.print("\n[bold]--- re-scan ---[/bold]")
+                    status = run_once()
                 time.sleep(2)
         except KeyboardInterrupt:
-            console.print("\n[dim]Stopped watching.[/dim]")
-        return
+            status_console.print("\n[dim]Stopped watching.[/dim]")
+        sys.exit(status)
 
     code = run_once()
     sys.exit(code)
@@ -266,10 +473,11 @@ def baseline(path, out_file):
     """Save current scan as a baseline for future diffs."""
     root = Path(path).resolve()
 
-    cfg = load_config(root)
+    cfg = _load_config(root)
     reports = _scan(root, False, True, None, cfg)
     data = [r.to_dict() for r in reports]
-    Path(out_file).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    _validate_output_paths(root, [out_file])
+    _write_text(out_file, json.dumps(data, indent=2))
     console.print(f"[green]Baseline saved to {out_file} ({len(reports)} deps)[/green]")
 
 
@@ -280,55 +488,76 @@ def diff(path, base_file):
     """Compare current scan against a baseline; report regressions."""
     root = Path(path).resolve()
 
-    cfg = load_config(root)
+    cfg = _load_config(root)
     current = _scan(root, False, True, None, cfg)
     try:
         base_data = json.loads(Path(base_file).read_text(encoding="utf-8"))
-    except Exception as e:  # noqa: BLE001
+    except (OSError, UnicodeError, json.JSONDecodeError) as e:
         console.print(f"[red]Cannot read baseline: {e}[/red]")
         sys.exit(1)
-    base_map = {d["name"]: d for d in base_data}
+    if not isinstance(base_data, list) or any(
+        not isinstance(item, dict)
+        or not isinstance(item.get("name"), str)
+        or not isinstance(item.get("ecosystem"), str)
+        or not isinstance(item.get("score"), int)
+        or isinstance(item.get("score"), bool)
+        or not 0 <= item["score"] <= 100
+        or not isinstance(item.get("resolved_version") or item.get("version"), str)
+        for item in base_data
+    ):
+        console.print("[red]Cannot read baseline: expected a list of dependency records.[/red]")
+        sys.exit(1)
+
+    def key(item):
+        version = item.get("resolved_version") or item.get("version")
+        return (item["ecosystem"], item["name"].lower(), version)
+
+    base_map = {key(d): d for d in base_data}
     regressions = []
     new_deps = []
     for r in current:
-        if r.dependency.name in base_map:
-            old_score = base_map[r.dependency.name].get("score", 0)
+        dep_key = (r.dependency.ecosystem, r.dependency.name.lower(),
+                   r.dependency.resolved_version or r.dependency.version)
+        if dep_key in base_map:
+            old_score = base_map[dep_key].get("score", 0)
             if r.score < old_score - 5:
-                regressions.append((r.dependency.name, old_score, r.score))
+                regressions.append((r.dependency.ecosystem, r.dependency.name, old_score, r.score))
         else:
-            new_deps.append(r.dependency.name)
-    removed = [n for n in base_map if n not in {r.dependency.name for r in current}]
+            new_deps.append((r.dependency.ecosystem, r.dependency.name))
+    current_keys = {
+        (r.dependency.ecosystem, r.dependency.name.lower(),
+         r.dependency.resolved_version or r.dependency.version) for r in current
+    }
+    removed = [key for key in base_map if key not in current_keys]
     if regressions:
         console.print("[red]Regressions (score dropped >5):[/red]")
-        for name, old, new in regressions:
-            console.print(f"  {name}: {old} -> {new}")
+        for ecosystem, name, old, new in regressions:
+            console.print(f"  {ecosystem}/{name}: {old} -> {new}")
     if new_deps:
         console.print("[yellow]New dependencies:[/yellow]")
-        for n in new_deps:
-            console.print(f"  {n}")
+        for ecosystem, name in new_deps:
+            console.print(f"  {ecosystem}/{name}")
     if removed:
         console.print("[dim]Removed dependencies:[/dim]")
-        for n in removed:
-            console.print(f"  {n}")
+        for ecosystem, name, version in removed:
+            console.print(f"  {ecosystem}/{name}@{version}")
     if not (regressions or new_deps or removed):
         console.print("[green]No changes vs baseline.[/green]")
+    sys.exit(1 if regressions else 0)
 
 
 @main.command()
 @click.argument("path", default=".", type=click.Path(exists=True))
-@click.option("--min-score", type=int, default=60)
-def badge(path, min_score):
+def badge(path):
     """Print a shields.io badge URL for the project's overall score."""
     root = Path(path).resolve()
 
-    cfg = load_config(root)
-    reports = _scan(root, True, True, None, cfg)
+    cfg = _load_config(root)
+    reports = _scan(root, False, True, None, cfg)
     if not reports:
         console.print("no dependencies")
         return
-    avg = round(sum(r.score for r in reports) / len(reports))
-    color = "brightgreen" if avg >= 90 else "green" if avg >= 75 else "yellow" if avg >= 60 else "red"
-    url = f"https://img.shields.io/badge/depdrift-{avg}%2F100-{color}"
+    url = to_badge(reports)
     console.print(url)
     console.print(f"Markdown: ![DepDrift]({url})")
 
@@ -337,29 +566,45 @@ def badge(path, min_score):
 def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
     """Apply suggested upgrades to manifests. Returns number changed."""
     import json as _json
-    import re as _re
     import shutil
     from pathlib import Path as _P
 
+    from packaging.requirements import InvalidRequirement, Requirement
+
     from .parsers import ALL_PARSERS
 
-    suggested = {n: tgt for n, _, tgt, _, _ in suggestions}
+    targets = {}
+    for eco, name, _, target, _, _ in suggestions:
+        targets.setdefault((eco, name.lower()), set()).add(target)
+    suggested = {
+        key: next(iter(values)) for key, values in targets.items() if len(values) == 1
+    }
     by_manifest = {}
+    requirements_manifests = set()
     for m in _collect_manifests(root):
         try:
             deps = []
+            parser_name = None
             for cls in ALL_PARSERS:
                 if cls.matches(str(m)):
                     deps = cls().parse(str(m))
+                    parser_name = cls.name
                     break
-        except Exception:  # noqa: BLE001
-            deps = []
-        items = [(n, suggested[n]) for n in {d.name for d in deps} if n in suggested]
-        if items:
-            by_manifest[str(m)] = items
+        except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
+            console.print(f"[yellow]Cannot parse {m}: {exc}[/yellow]")
+            continue
+        for dep in deps:
+            target = suggested.get((dep.ecosystem, dep.name.lower()))
+            if not target:
+                continue
+            manifest = dep.manifest if parser_name == "pip" else str(m)
+            by_manifest.setdefault(manifest, {})[dep.name] = target
+            if parser_name == "pip":
+                requirements_manifests.add(manifest)
 
     changed = 0
-    for mpath, items in by_manifest.items():
+    for mpath, item_map in by_manifest.items():
+        items = list(item_map.items())
         p = _P(mpath)
         try:
             if not p.resolve().is_relative_to(root.resolve()):
@@ -371,28 +616,79 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
         if p.name == "package.json":
             try:
                 data = _json.loads(p.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001, S112
-                continue
+            except (OSError, UnicodeError, _json.JSONDecodeError) as exc:
+                raise click.ClickException(f"cannot update {p}: {exc}") from exc
+            changed_file = False
             for name, target in items:
                 for group in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
-                    if group in data and name in (data.get(group) or {}):
-                        data[group][name] = target
-            shutil.copy2(p, str(p) + ".bak")
-            p.write_text(_json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                    for manifest_name, spec in (data.get(group) or {}).items():
+                        package_name = manifest_name
+                        is_alias = isinstance(spec, str) and spec.startswith("npm:")
+                        if is_alias:
+                            alias_package, separator, _ = spec[4:].rpartition("@")
+                            package_name = alias_package if separator else spec[4:]
+                        if package_name.lower() != name.lower():
+                            continue
+                        updated_spec = f"npm:{package_name}@{target}" if is_alias else target
+                        if spec != updated_spec:
+                            data[group][manifest_name] = updated_spec
+                            changed_file = True
+            if not changed_file:
+                continue
+            backup = _P(str(p) + ".bak")
+            if backup.exists() or backup.is_symlink():
+                raise click.ClickException(f"refusing to overwrite existing backup: {backup}")
+            try:
+                shutil.copy2(p, backup)
+            except OSError as exc:
+                raise click.ClickException(f"cannot back up {p}: {exc}") from exc
+            _write_text(p, _json.dumps(data, indent=2) + "\n")
             changed += 1
-        elif p.name.startswith("requirements") and p.name.endswith(".txt"):
-            target_map = {n: tgt for n, tgt in items}
+        elif (
+            (p.name.startswith("requirements") and p.name.endswith(".txt"))
+            or mpath in requirements_manifests
+        ):
+            target_map = {n.lower(): tgt for n, tgt in items}
             out_lines = []
-            for line in p.read_text(encoding="utf-8").splitlines():
+            changed_file = False
+            try:
+                requirement_lines = p.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeError) as exc:
+                raise click.ClickException(f"cannot update {p}: {exc}") from exc
+            for line in requirement_lines:
                 stripped = line.strip()
-                if stripped and not stripped.startswith(("#", "-")):
-                    mm = _re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", stripped)
-                    if mm and mm.group(1) in target_map:
-                        out_lines.append(f"{mm.group(1)}=={target_map[mm.group(1)]}")
-                        continue
-                out_lines.append(line)
-            shutil.copy2(p, str(p) + ".bak")
-            p.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+                if not stripped or stripped.startswith(("#", "-")):
+                    out_lines.append(line)
+                    continue
+                requirement_text, marker, comment = stripped.partition(" #")
+                try:
+                    requirement = Requirement(requirement_text)
+                except InvalidRequirement:
+                    out_lines.append(line)
+                    continue
+                target = target_map.get(requirement.name.lower())
+                if not target or requirement.url:
+                    out_lines.append(line)
+                    continue
+                extras = f"[{','.join(sorted(requirement.extras))}]" if requirement.extras else ""
+                updated = f"{requirement.name}{extras}=={target}"
+                if requirement.marker:
+                    updated += f"; {requirement.marker}"
+                if marker:
+                    updated += f" #{comment}"
+                indent = line[:len(line) - len(line.lstrip())]
+                out_lines.append(indent + updated)
+                changed_file = changed_file or updated != stripped
+            if not changed_file:
+                continue
+            backup = _P(str(p) + ".bak")
+            if backup.exists() or backup.is_symlink():
+                raise click.ClickException(f"refusing to overwrite existing backup: {backup}")
+            try:
+                shutil.copy2(p, backup)
+            except OSError as exc:
+                raise click.ClickException(f"cannot back up {p}: {exc}") from exc
+            _write_text(p, "\n".join(out_lines) + "\n")
             changed += 1
         else:
             console.print(f"[yellow]--apply not supported for {p.name}; apply manually.[/yellow]")
@@ -407,8 +703,12 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
 @click.option("--no-network", is_flag=True, help="Skip registry lookups (offline mode).")
 def fix(path, apply, no_network):
     """Suggest safe upgrades for low-scoring dependencies."""
+    import re as _re
+
+    from packaging.version import InvalidVersion, Version
+
     root = Path(path).resolve()
-    cfg = load_config(root)
+    cfg = _load_config(root)
 
     reports = _scan(root, no_network, True, None, cfg)
     suggestions = []
@@ -417,57 +717,92 @@ def fix(path, apply, no_network):
             continue
         reg = r.registry
         latest = reg.latest_version if reg else None
+        if latest and reg.yanked_versions.get(latest) is True:
+            latest = None
+        fixed_versions = [
+            c.fixed_version for c in (r.cves or [])
+            if isinstance(c.fixed_version, str) and c.fixed_version
+        ]
         fixed = None
-        for c in (r.cves or []):
-            if c.fixed_version:
-                fixed = c.fixed_version
-                break
-        target = fixed or latest
-        if not target or target == r.dependency.version:
+        if fixed_versions:
+            try:
+                fixed = str(max(fixed_versions, key=Version))
+            except (InvalidVersion, TypeError):
+                if len(set(fixed_versions)) == 1:
+                    fixed = fixed_versions[0]
+        target = fixed
+        if target and reg and reg.yanked_versions.get(target) is True:
+            target = None
+        if target is None and latest:
+            current_match = _re.match(
+                r"^[~^<>=v ]*(\d+)\.(\d+)\.",
+                r.dependency.resolved_version or r.dependency.version,
+            )
+            target_match = _re.match(r"^v?(\d+)\.(\d+)\.", latest)
+            compatible = (
+                current_match and target_match
+                and current_match.group(1) == target_match.group(1)
+                and (current_match.group(1) != "0"
+                     or current_match.group(2) == target_match.group(2))
+            )
+            if compatible:
+                target = latest
+        if not target or target in {
+            r.dependency.version, r.dependency.resolved_version
+        }:
             continue
         if "security" in str(target).lower():
             continue
-        suggestions.append((r.dependency.name, r.dependency.version, target, r.score, r.flags))
+        suggestions.append((r.dependency.ecosystem, r.dependency.name, r.dependency.version,
+                            target, r.score, r.flags))
     if not suggestions:
         console.print("[green]No upgrades suggested.[/green]")
         return
     console.print("[bold]Suggested upgrades:[/bold]")
-    for name, ver, target, score, flags in suggestions:
-        console.print(f"  {name}: {ver} -> {target}  (score {score}, {', '.join(flags)})")
+    for ecosystem, name, ver, target, score, flags in suggestions:
+        console.print(f"  {ecosystem}/{name}: {ver} -> {target}  (score {score}, {', '.join(flags)})")
     if apply:
         _apply_upgrades(root, suggestions, console)
 
 
 @main.command("init-hook")
 @click.argument("path", default=".", type=click.Path(exists=True))
-def init_hook(path):
+@click.option("--min-score", type=click.IntRange(0, 100), default=60)
+def init_hook(path, min_score):
     """Generate a pre-commit hook that blocks low-scoring deps."""
     root = Path(path).resolve()
-    hook_dir = root / ".git" / "hooks"
     try:
-        if not hook_dir.resolve().is_relative_to(root.resolve()):
-            console.print("[red]Refusing to write outside project root.[/red]")
-            return
-    except ValueError:
-        console.print("[red]Refusing to write outside project root.[/red]")
-        return
-    if not hook_dir.exists() or not hook_dir.is_dir():
-        console.print("[red]Not a git repo (no .git/hooks).[/red]")
-        return
+        import subprocess
+
+        git_path = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--git-path", "hooks"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise click.ClickException(f"cannot locate Git hooks directory: {exc}") from exc
+    hook_dir = Path(git_path)
+    if not hook_dir.is_absolute():
+        hook_dir = root / hook_dir
+    try:
+        hook_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise click.ClickException(f"cannot create Git hooks directory {hook_dir}: {exc}") from exc
     hook = hook_dir / "pre-commit"
-    content = """#!/bin/sh
+    if hook.exists() or hook.is_symlink():
+        raise click.ClickException(f"refusing to overwrite existing hook: {hook}")
+    content = f"""#!/bin/sh
 # DepDrift pre-commit hook
-python -m depdrift scan . --min-score 60 --no-network >/dev/null 2>&1
+python -m depdrift scan . --min-score {min_score} >/dev/null 2>&1
 if [ $? -ne 0 ]; then
   echo "DepDrift: dependency health below threshold. Run: depdrift scan ."
   exit 1
 fi
 """
-    hook.write_text(content, encoding="utf-8")
+    _write_text(hook, content)
     try:
         hook.chmod(0o755)
-    except Exception:  # noqa: BLE001, S110
-        pass
+    except OSError as exc:
+        raise click.ClickException(f"hook was written but could not be made executable: {exc}") from exc
     console.print(f"[green]Wrote pre-commit hook to {hook}[/green]")
 
 

@@ -33,7 +33,7 @@ class NpmRegistry(BaseRegistry):
             r.raise_for_status()
             data = r.json()
         except Exception as e:  # noqa: BLE001
-            info.found = False
+            info.found = None
             info.error = str(e)
             return info
 
@@ -50,6 +50,18 @@ class NpmRegistry(BaseRegistry):
 
         # latest version metadata
         versions = data.get("versions", {})
+        info.yanked_versions = {
+            version: bool(meta.get("deprecated")) for version, meta in versions.items()
+        }
+        for version, metadata in versions.items():
+            scripts = metadata.get("scripts") or {}
+            version_scripts = [
+                f"{key}: {scripts[key]}"
+                for key in ("preinstall", "install", "postinstall", "prepare")
+                if key in scripts
+            ]
+            info.install_scripts_by_version[version] = version_scripts
+        info.yanked = info.yanked_versions.get(info.latest_version, False)
         latest_meta = versions.get(info.latest_version or "", {})
         if latest_meta:
             info.license = info.license or latest_meta.get("license")
@@ -61,6 +73,9 @@ class NpmRegistry(BaseRegistry):
 
         # maintainers
         maintainers = data.get("maintainers") or latest_meta.get("maintainers") or []
+        info.maintainers_known = (
+            "maintainers" in data or "maintainers" in latest_meta
+        )
         info.maintainers = [Maintainer(m.get("name", ""), m.get("email")) for m in maintainers]
 
         # time
@@ -77,10 +92,13 @@ class NpmRegistry(BaseRegistry):
                 pass
 
         # weekly downloads
+        info.downloads_known = False
         try:
-            dr = requests.get(f"{NPM_DOWNLOADS}/{qname}", timeout=15)
+            downloads_name = quote(name, safe="@")
+            dr = requests.get(f"{NPM_DOWNLOADS}/{downloads_name}", timeout=15)
             if dr.ok:
                 info.weekly_downloads = dr.json().get("downloads")
+                info.downloads_known = info.weekly_downloads is not None
         except Exception:  # noqa: BLE001, S110
             pass
 

@@ -10,7 +10,7 @@ inputs:
     required: false
     default: "60"
   format:
-    description: "Output format: table, json, sarif"
+    description: "Output format: table, json, sarif, sbom"
     required: false
     default: "sarif"
   output:
@@ -30,7 +30,7 @@ runs:
         python-version: ${{ inputs.python-version }}
     - name: Install DepDrift
       shell: bash
-      run: pip install depdrift
+      run: pip install "$GITHUB_ACTION_PATH"
     - name: Run DepDrift
       shell: bash
       env:

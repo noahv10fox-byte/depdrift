@@ -22,17 +22,34 @@ class NpmParser(BaseParser):
         p = Path(path)
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return []
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"cannot parse {p}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise TypeError(f"cannot parse {p}: expected a JSON object")
         deps: List[Dependency] = []
         for group in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
             for name, ver in (data.get(group) or {}).items():
+                version = str(ver)
+                local = version.startswith(("workspace:", "file:", "link:"))
+                source = "path" if local else None
+                if version.startswith(("git+", "git://", "github:", "gitlab:", "bitbucket:")):
+                    source = "git"
+                elif version.startswith(("http://", "https://")):
+                    source = "url"
+                if version.startswith("npm:"):
+                    if version[4:].startswith("@"):
+                        scope, _, package = version[4:].partition("/")
+                        name = f"{scope}/{package.split('@', 1)[0]}"
+                    else:
+                        name = version[4:].split("@", 1)[0]
                 deps.append(Dependency(
                     name=name,
-                    version=str(ver),
+                    version=version,
                     ecosystem="npm",
                     manifest=str(p),
                     direct=True,
                     group=group,
+                    local=local,
+                    source=source,
                 ))
         return deps

@@ -27,13 +27,25 @@ class CargoParser(BaseParser):
 
     def parse(self, path: str) -> List[Dependency]:
         if tomllib is None:
-            return []
+            raise ValueError("TOML parsing requires tomli on Python versions below 3.11")
         p = Path(path)
         try:
             data = tomllib.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
-            return []
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise ValueError(f"cannot parse {p}: {exc}") from exc
         deps: List[Dependency] = []
+
+        def dependency_source(spec):
+            if not isinstance(spec, dict):
+                return None, False
+            if spec.get("path"):
+                return "path", True
+            if spec.get("git"):
+                return "git", False
+            registry = spec.get("registry")
+            if registry and registry not in {"crates-io", "crates_io"}:
+                return "custom-registry", False
+            return None, False
 
         def _add(section_name, group, is_dev=False):
             sec = data.get(section_name) or {}
@@ -42,10 +54,9 @@ class CargoParser(BaseParser):
                     ver = spec
                 elif isinstance(spec, dict):
                     ver = spec.get("version", "*")
-                    if spec.get("git") or spec.get("path"):
-                        ver = spec.get("version", "git/path")
                 else:
                     ver = "*"
+                source, local = dependency_source(spec)
                 deps.append(Dependency(
                     name=name,
                     version=str(ver),
@@ -53,6 +64,8 @@ class CargoParser(BaseParser):
                     manifest=str(p),
                     direct=True,
                     group=group,
+                    local=local,
+                    source=source,
                 ))
 
         _add("dependencies", "dependencies")
@@ -63,13 +76,17 @@ class CargoParser(BaseParser):
         ws = (data.get("workspace") or {}).get("dependencies") or {}
         for name, spec in ws.items():
             ver = spec if isinstance(spec, str) else (spec.get("version", "*") if isinstance(spec, dict) else "*")
-            deps.append(Dependency(name, str(ver), "cargo", str(p), True, "workspace"))
+            source, local = dependency_source(spec)
+            deps.append(Dependency(name, str(ver), "cargo", str(p), True, "workspace",
+                                   local=local, source=source))
 
         # target-specific
         for tdata in (data.get("target") or {}).values():
             for sec in ("dependencies", "dev-dependencies", "build-dependencies"):
                 for name, spec in ((tdata or {}).get(sec) or {}).items():
                     ver = spec if isinstance(spec, str) else (spec.get("version", "*") if isinstance(spec, dict) else "*")
-                    deps.append(Dependency(name, str(ver), "cargo", str(p), True, f"target:{sec}"))
+                    source, local = dependency_source(spec)
+                    deps.append(Dependency(name, str(ver), "cargo", str(p), True, f"target:{sec}",
+                                           local=local, source=source))
 
         return deps

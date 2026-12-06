@@ -9,7 +9,7 @@ from .pip import PipParser
 from .pyproject import PyProjectParser
 
 PARSERS = [NpmParser, PipParser, PyProjectParser, GoModParser, CargoParser]
-LOCKFILE_PARSERS = [PackageLockParser, PoetryLockParser, CargoLockParser, GoSumParser]
+LOCKFILE_PARSERS = [PackageLockParser, PoetryLockParser, CargoLockParser]
 ALL_PARSERS = PARSERS + LOCKFILE_PARSERS
 
 

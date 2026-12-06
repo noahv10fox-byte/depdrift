@@ -25,6 +25,8 @@ dependencies = [
     "requests>=2.31",
     "rich>=13.7",
     "packaging>=23.0",
+    "tomli>=2.0; python_version < '3.11'",
+    "cvss>=3.2",
 ]
 
 [project.optional-dependencies]

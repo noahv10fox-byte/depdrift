@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import requests
 
-from ..models import Maintainer, RegistryInfo
+from ..models import RegistryInfo
 from .base import BaseRegistry, is_safe_package_name
 
 PYPI_API = "https://pypi.org/pypi"
@@ -33,7 +33,7 @@ class PyPIRegistry(BaseRegistry):
             r.raise_for_status()
             data = r.json()
         except Exception as e:  # noqa: BLE001
-            info.found = False
+            info.found = None
             info.error = str(e)
             return info
 
@@ -45,18 +45,16 @@ class PyPIRegistry(BaseRegistry):
         info.license = meta.get("license")
         info.repository = (meta.get("project_urls") or {}).get("Source") or (meta.get("project_urls") or {}).get("Repository")
 
-        # maintainers
-        maints = []
-        author = meta.get("author")
-        if author:
-            maints.append(Maintainer(author, meta.get("author_email")))
-        maintainer = meta.get("maintainer")
-        if maintainer and maintainer != author:
-            maints.append(Maintainer(maintainer, meta.get("maintainer_email")))
-        info.maintainers = maints
+        # PyPI's project JSON exposes author text, not verified maintainer accounts.
+        info.maintainers = []
+        info.maintainers_known = False
 
         # release time from releases
         releases = data.get("releases", {})
+        info.yanked_versions = {
+            version: bool(files) and all(bool(file.get("yanked", False)) for file in files)
+            for version, files in releases.items()
+        }
         ver = info.latest_version
         if ver and ver in releases and releases[ver]:
             upload = releases[ver][0].get("upload_time_iso_8601") or releases[ver][0].get("upload_time")
@@ -80,13 +78,15 @@ class PyPIRegistry(BaseRegistry):
 
         # yanked?
         if ver and ver in releases and releases[ver]:
-            info.yanked = bool(releases[ver][0].get("yanked", False))
+            info.yanked = info.yanked_versions.get(ver, False)
 
         # weekly downloads via pypistats (best effort)
+        info.downloads_known = False
         try:
             dr = requests.get(f"{PYPISTATS}/{qname}/recent", timeout=15)
             if dr.ok:
                 info.weekly_downloads = dr.json().get("data", {}).get("last_week")
+                info.downloads_known = info.weekly_downloads is not None
         except Exception:  # noqa: BLE001, S110
             pass
 

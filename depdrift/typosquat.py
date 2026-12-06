@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Optional
 
 POPULAR: dict[str, list[str]] = {
@@ -28,26 +29,24 @@ POPULAR: dict[str, list[str]] = {
 
 # Homoglyph / confusable character map (common in typosquats)
 _CONFUSABLES = str.maketrans({
-    "0": "o", "1": "l", "3": "e", "5": "s", "7": "t",
-    "i": "l",
+    "а": "a", "α": "a", "е": "e", "ε": "e", "о": "o", "ο": "o",
+    "р": "p", "ρ": "p", "с": "c", "ϲ": "c", "х": "x", "χ": "x",
+    "у": "y", "і": "i", "ӏ": "l", "ⅼ": "l",
 })
 
 
 def _confusable_normalize(name: str) -> str:
-    # normalize confusable chars
-    out = name.lower()
-    for a, b in (("rn", "m"), ("vv", "w"), ("cl", "d")):
-        out = out.replace(a, b)
-    out = out.translate(_CONFUSABLES)
-    return out
+    return unicodedata.normalize("NFKC", name).lower().translate(_CONFUSABLES)
+
+
+def _strip_separators(name: str) -> str:
+    n = name.lower()
+    n = n.replace("-", "").replace("_", "").replace(".", "").replace("/", "")
+    return n
 
 
 def _normalize(name: str) -> str:
-    n = name.lower()
-    # remove common separators
-    n = n.replace("-", "").replace("_", "").replace(".", "").replace("/", "")
-    n = _confusable_normalize(n)
-    return n
+    return _confusable_normalize(_strip_separators(name))
 
 
 def _levenshtein(a: str, b: str) -> int:
@@ -69,10 +68,14 @@ def _levenshtein(a: str, b: str) -> int:
 
 def check(name: str, ecosystem: str) -> Optional[str]:
     popular = POPULAR.get(ecosystem, [])
+    canonical = _strip_separators(name)
+    popular_canonical = {_strip_separators(p): p for p in popular}
+    if canonical in popular_canonical:
+        return None
     nname = _normalize(name)
     popular_norms = {_normalize(p): p for p in popular}
     if nname in popular_norms:
-        return None
+        return popular_norms[nname]
 
     best = None
     best_dist = 3

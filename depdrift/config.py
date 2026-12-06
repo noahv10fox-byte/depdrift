@@ -15,9 +15,12 @@ def load_config(root: Path) -> Dict[str, Any]:
         p = base / name
         if p.exists():
             try:
-                return json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                return {}
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"Cannot read configuration {p}: {exc}") from exc
+            if not isinstance(data, dict):
+                raise ValueError(f"Configuration {p} must contain a JSON object")
+            return data
     return {}
 
 

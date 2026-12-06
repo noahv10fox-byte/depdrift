@@ -27,18 +27,16 @@ def _days_since(dt: Optional[datetime]) -> Optional[int]:
     return (datetime.now(timezone.utc) - dt).days
 
 
-def _cve_score(cves) -> float:
+def _cve_score(cves, known=True) -> float:
     if not cves:
-        return 1.0
+        return 1.0 if known else 0.5
     sev_map = {"CRITICAL": 0.0, "HIGH": 0.2, "MEDIUM": 0.5, "LOW": 0.8}
     return min(sev_map.get(c.severity, 0.5) for c in cves)
 
 
 def _recency_value(days, offline) -> float:
-    if offline:
+    if offline or days is None:
         return 0.5
-    if days is None:
-        return 0.0
     if days <= 90:
         return 1.0
     if days <= STALE_DAYS:
@@ -72,7 +70,8 @@ def _popularity_value(downloads, offline) -> float:
 
 def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthReport:
     reg = report.registry
-    offline = bool(reg and getattr(reg, "error", None) == "offline mode")
+    offline = bool(reg and reg.error == "offline mode")
+    unavailable = bool(reg is None or (reg.found is None and not offline))
     eco = report.dependency.ecosystem
     weights = ECO_WEIGHTS.get(eco, ECO_WEIGHTS["npm"])
 
@@ -83,14 +82,25 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
     if offline:
         flags.append("offline mode: registry data unavailable")
         explain.append("offline mode: registry signals set to neutral 0.5")
+    elif reg and reg.error == "local dependency":
+        flags.append("local dependency is not checked against a public registry")
+        explain.append("registry signals set to neutral 0.5 for local dependency")
+    elif reg and reg.error == "non-registry dependency source":
+        flags.append("dependency source cannot be checked against the public registry")
+        explain.append("registry signals set to neutral 0.5 for non-registry source")
+    elif unavailable and not (reg and reg.error == "local dependency"):
+        flags.append(
+            f"registry lookup failed: {reg.error}"
+            if reg and reg.error else "registry data unavailable"
+        )
 
     # Recency
     days = _days_since(reg.published_at) if reg else None
-    recency = _recency_value(days, offline)
-    if not offline:
+    recency = _recency_value(days, offline or unavailable)
+    if not (offline or unavailable):
         if days is None:
-            flags.append("no release date available")
-            explain.append("recency: no release date -> 0.0")
+            flags.append("release date unavailable")
+            explain.append("recency: unknown -> 0.5")
         elif days > ABANDONED_DAYS:
             flags.append(f"no release in {days} days (abandoned)")
             report.abandoned = True
@@ -105,8 +115,9 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
 
     # Maintainers
     n_maint = len(reg.maintainers) if reg else 0
-    maint = _maintainer_value(n_maint, offline)
-    if not offline:
+    maintainers_known = bool(reg and reg.maintainers_known)
+    maint = _maintainer_value(n_maint, offline or unavailable or not maintainers_known)
+    if not (offline or unavailable or not maintainers_known):
         if n_maint == 0:
             flags.append("maintainer count unknown")
             explain.append("maintainers: unknown -> 0.4")
@@ -116,12 +127,13 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
         else:
             explain.append(f"maintainers: {n_maint} -> {maint}")
     signals.append(Signal("maintainers", "Maintainer count", maint, weights["maintainers"],
-                          f"{n_maint} maintainer(s)"))
+                          f"{n_maint} maintainer(s)" if maintainers_known else "unknown"))
 
     # Popularity
     downloads = reg.weekly_downloads if reg else None
-    pop = _popularity_value(downloads, offline)
-    if not offline and downloads is not None and downloads < 100:
+    downloads_known = bool(reg and reg.downloads_known)
+    pop = _popularity_value(downloads, offline or unavailable or not downloads_known)
+    if not (offline or unavailable or not downloads_known) and downloads is not None and downloads < 100:
         flags.append("very low download count")
     explain.append(f"popularity: {downloads}/wk -> {pop}")
     signals.append(Signal("popularity", "Weekly downloads", pop, weights["popularity"],
@@ -132,7 +144,8 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
     lic_name = reg.license if (reg and reg.license) else None
     deny = {str(x).lower() for x in ((cfg or {}).get("deny_licenses") or [])}
     allow = {str(x).lower() for x in ((cfg or {}).get("allow_licenses") or [])}
-    if not offline:
+    license_known = bool(reg and reg.license_known)
+    if not (offline or unavailable or not license_known):
         if not has_license:
             lic = 0.2
             flags.append("no license declared")
@@ -151,29 +164,38 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
             explain.append(f"license: {lic_name} -> 1.0")
     else:
         lic = 0.5
+    license_detail = "unknown" if (offline or unavailable or not license_known) else (
+        lic_name if lic_name else "missing"
+    )
     signals.append(Signal("license", "License declared", lic, weights["license"],
-                          lic_name if lic_name else "missing"))
+                          license_detail))
 
     # Presence
     found = bool(reg and reg.found)
-    presence = 0.5 if offline else (1.0 if found else 0.0)
-    if not offline and not found:
+    presence = 0.5 if (offline or unavailable) else (1.0 if found else 0.0)
+    if not (offline or unavailable) and not found:
         flags.append("package not found in registry")
         report.suspicious = True
         explain.append("presence: NOT FOUND -> 0.0")
-    elif not offline:
+    elif not (offline or unavailable):
         explain.append("presence: found -> 1.0")
+    presence_detail = "unknown" if (offline or unavailable) else ("found" if found else "NOT FOUND")
     signals.append(Signal("presence", "Found in registry", presence, weights["presence"],
-                          "found" if found else "NOT FOUND"))
+                          presence_detail))
 
     # Yanked
-    yanked = bool(reg and reg.yanked)
+    yanked = bool(reg and reg.yanked is True and not (offline or unavailable))
     if yanked:
-        flags.append("latest release is yanked/deprecated")
+        flags.append("installed release is yanked/deprecated")
         report.suspicious = True
         explain.append("yanked: yes -> 0.0")
-    signals.append(Signal("yanked", "Not yanked", 0.0 if yanked else 1.0, weights["yanked"],
-                          "yanked" if yanked else "ok"))
+    yanked_unknown = (
+        offline or unavailable or (reg is not None and not reg.yanked_known)
+        or (reg is not None and reg.yanked is None)
+    )
+    yanked_value = 0.5 if yanked_unknown else (0.0 if yanked else 1.0)
+    signals.append(Signal("yanked", "Not yanked", yanked_value, weights["yanked"],
+                          "unknown" if yanked_unknown else ("yanked" if yanked else "ok")))
 
     # CVEs
     cves = list(report.cves or [])
@@ -183,15 +205,16 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
             flags.append(f"CVE {c.id} ({c.severity})")
             explain.append(f"cve: {c.id} {c.severity} -> penalty")
         report.suspicious = True
-    signals.append(Signal("cve", "No known CVEs", _cve_score(cves), weights["cve"],
-                          ", ".join(c.id for c in cves) if cves else "none"))
+    cves_known = report.cves_known or bool(cves)
+    cve_known = cves_known and not (offline or unavailable)
+    signals.append(Signal("cve", "No known CVEs", _cve_score(cves, cve_known), weights["cve"],
+                          ", ".join(c.id for c in cves) if cves else ("none" if cve_known else "unknown")))
 
     # Install scripts
     install_scripts = reg.install_scripts if reg else []
     if install_scripts:
         flags.append("install scripts present (postinstall etc.)")
-        explain.append("install_scripts: present -> suspicion")
-        report.suspicious = True
+        explain.append("install_scripts: present; inspect before trusting")
         sus = suspicious_install_scripts(install_scripts)
         if sus:
             flags.append("suspicious install script content")
@@ -199,13 +222,21 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
             explain.append("install_scripts: suspicious content")
 
     # Known malicious
-    if is_known_malicious(report.dependency.name, report.dependency.ecosystem):
+    malicious = (
+        not report.dependency.local
+        and is_known_malicious(
+            report.dependency.name,
+            report.dependency.ecosystem,
+            report.dependency.resolved_version or report.dependency.version,
+        )
+    )
+    if malicious:
         flags.append("KNOWN MALICIOUS PACKAGE")
         report.suspicious = True
         explain.append("malware: known malicious")
 
     # Typosquat
-    if report.typosquat_candidate:
+    if report.typosquat_candidate and not report.dependency.local:
         flags.append(f"possible typosquat of '{report.typosquat_candidate}'")
         report.suspicious = True
         explain.append(f"typosquat: resembles {report.typosquat_candidate}")
@@ -216,25 +247,23 @@ def compute_score(report: HealthReport, cfg: Optional[dict] = None) -> HealthRep
 
     # Hard penalties
     penalties = []
-    if report.typosquat_candidate:
+    if report.typosquat_candidate and not report.dependency.local:
         penalties.append((40, "typosquat -40"))
     if yanked:
         penalties.append((25, "yanked -25"))
     if cves:
         pen = min(sum({"CRITICAL": 30, "HIGH": 20, "MEDIUM": 10, "LOW": 5}.get(c.severity, 10) for c in cves), 60)
         penalties.append((pen, f"CVEs -{pen}"))
-    if install_scripts:
-        penalties.append((15, "install scripts -15"))
     sus = suspicious_install_scripts(install_scripts)
     if sus:
         penalties.append((40, "suspicious install script -40"))
     for amount, msg in penalties:
         score = max(0, score - amount)
         explain.append(f"penalty: {msg}")
-    if (not found) and (not offline):
+    if (not found) and not (offline or unavailable):
         score = 0
         explain.append("penalty: not found -> 0")
-    if is_known_malicious(report.dependency.name, report.dependency.ecosystem):
+    if malicious:
         score = 0
         explain.append("penalty: known malicious -> 0")
 

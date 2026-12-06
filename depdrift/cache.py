@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -13,8 +14,8 @@ DEFAULT_TTL = 3600  # 1 hour
 
 def _key(ecosystem: str, name: str) -> str:
     safe_eco = "".join(c for c in ecosystem if c.isalnum() or c in ("-", "_"))
-    safe = name.replace("/", "__").replace("\\", "__")
-    return f"{safe_eco}__{safe}.json"
+    digest = hashlib.sha256(f"{ecosystem}\0{name}".encode()).hexdigest()
+    return f"{safe_eco}__{digest}.json"
 
 
 def get(ecosystem: str, name: str, ttl: int = DEFAULT_TTL) -> Optional[dict]:
@@ -25,9 +26,14 @@ def get(ecosystem: str, name: str, ttl: int = DEFAULT_TTL) -> Optional[dict]:
         return None
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return None
-    if time.time() - data.get("_ts", 0) > ttl:
+    if not isinstance(data, dict):
+        return None
+    timestamp = data.get("_ts")
+    if not isinstance(timestamp, (int, float)):
+        return None
+    if time.time() - timestamp > ttl:
         return None
     return data.get("value")
 

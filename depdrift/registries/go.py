@@ -22,7 +22,8 @@ class GoRegistry(BaseRegistry):
             info.found = False
             info.error = "invalid package name"
             return info
-        qname = quote(name, safe="/")
+        escaped = "".join(f"!{char.lower()}" if char.isupper() else char for char in name)
+        qname = quote(escaped, safe="/!@._-~")
         try:
             r = requests.get(f"{GO_PROXY}/{qname}/@latest", timeout=15)
             if r.status_code == 404:
@@ -32,7 +33,7 @@ class GoRegistry(BaseRegistry):
             r.raise_for_status()
             data = r.json()
         except Exception as e:  # noqa: BLE001
-            info.found = False
+            info.found = None
             info.error = str(e)
             return info
 
@@ -46,6 +47,10 @@ class GoRegistry(BaseRegistry):
                 pass
         # Go has no maintainer/download counts in proxy; keep neutral
         info.maintainers = []
+        info.maintainers_known = False
         info.weekly_downloads = None
+        info.downloads_known = False
         info.license = None
+        info.license_known = False
+        info.yanked_known = False
         return info

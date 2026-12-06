@@ -30,21 +30,27 @@ class PackageLockParser(BaseParser):
         p = Path(path)
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return []
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"cannot parse {p}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise TypeError(f"cannot parse {p}: expected a JSON object")
         deps: List[Dependency] = []
         # lockfileVersion 2/3: packages map
         packages = data.get("packages") or {}
+        root_meta = packages.get("", {})
+        direct_names = set()
+        for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+            direct_names.update((root_meta.get(group) or {}).keys())
         for pkg_path, meta in packages.items():
             if not pkg_path or pkg_path == "":
                 continue
             # node_modules/foo or node_modules/foo/node_modules/bar
-            name = pkg_path.split("node_modules/")[-1]
-            if not name:
+            path_name = pkg_path.split("node_modules/")[-1]
+            if not path_name:
                 continue
+            name = meta.get("name") or path_name
             version = meta.get("version", "*")
-            # mark top-level (direct) vs nested (transitive)
-            is_direct = pkg_path.count("node_modules/") == 1
+            is_direct = name in direct_names or path_name in direct_names
             parent = None
             if not is_direct:
                 parent = pkg_path.rsplit("/node_modules/", 1)[0].split("node_modules/")[-1]
@@ -68,27 +74,20 @@ class PackageLockParser(BaseParser):
                     deps.append(Dependency(name, ver, "npm", str(p), parent is None, "dependencies", ver, parent is not None, rb))
                     walk(meta.get("dependencies") or {}, name)
             walk(data.get("dependencies") or {}, None)
-        # de-dupe by name keeping first (prefer direct) but merge required_by
+        # Keep distinct installed versions while merging provenance for duplicates.
         seen = {}
         for d in deps:
-            if d.name in seen:
+            key = (d.name, d.resolved_version or d.version)
+            if key in seen:
+                existing = seen[key]
+                existing.direct = existing.direct or d.direct
+                existing.transitive = not existing.direct
                 for pr in d.required_by:
-                    if pr not in seen[d.name].required_by:
-                        seen[d.name].required_by.append(pr)
-                if d.direct and not seen[d.name].direct:
-                    keep = seen[d.name].required_by
-                    seen[d.name] = d
-                    seen[d.name].required_by = keep
+                    if pr not in existing.required_by:
+                        existing.required_by.append(pr)
                 continue
-            seen[d.name] = d
-        final = []
-        seen2 = set()
-        for d in deps:
-            if d.name in seen2:
-                continue
-            seen2.add(d.name)
-            final.append(seen[d.name])
-        return final
+            seen[key] = d
+        return list(seen.values())
 
 
 class PoetryLockParser(BaseParser):
@@ -99,8 +98,6 @@ class PoetryLockParser(BaseParser):
         return os.path.basename(path) == "poetry.lock"
 
     def parse(self, path: str) -> List[Dependency]:
-        if tomllib is None:
-            return []
         try:
             import tomllib as _t
         except ImportError:
@@ -111,21 +108,20 @@ class PoetryLockParser(BaseParser):
         p = Path(path)
         try:
             text = p.read_text(encoding="utf-8")
-        except OSError:
-            return []
+        except (OSError, UnicodeError) as exc:
+            raise ValueError(f"cannot read {p}: {exc}") from exc
         if _t is None:
-            return []
+            raise ValueError("TOML parsing requires tomli on Python versions below 3.11")
         try:
             data = _t.loads(text)
-        except Exception:  # noqa: BLE001
-            return []
+        except ValueError as exc:
+            raise ValueError(f"cannot parse {p}: {exc}") from exc
         deps: List[Dependency] = []
         for pkg in data.get("package", []) or []:
             name = pkg.get("name")
             if not name:
                 continue
             ver = pkg.get("version", "*")
-            req = list((pkg.get("dependencies") or {}).keys())
             deps.append(Dependency(
                 name=name,
                 version=ver,
@@ -135,8 +131,16 @@ class PoetryLockParser(BaseParser):
                 group="dependencies",
                 resolved_version=ver,
                 transitive=True,
-                required_by=req,
             ))
+        by_name = {}
+        for dep in deps:
+            by_name.setdefault(dep.name, []).append(dep)
+        for pkg in data.get("package", []) or []:
+            parent = pkg.get("name")
+            for child in (pkg.get("dependencies") or {}):
+                for dep in by_name.get(child, []):
+                    if parent not in dep.required_by:
+                        dep.required_by.append(parent)
         return deps
 
 
@@ -158,14 +162,14 @@ class CargoLockParser(BaseParser):
         p = Path(path)
         try:
             text = p.read_text(encoding="utf-8")
-        except OSError:
-            return []
+        except (OSError, UnicodeError) as exc:
+            raise ValueError(f"cannot read {p}: {exc}") from exc
         if _t is None:
-            return []
+            raise ValueError("TOML parsing requires tomli on Python versions below 3.11")
         try:
             data = _t.loads(text)
-        except Exception:  # noqa: BLE001
-            return []
+        except ValueError as exc:
+            raise ValueError(f"cannot parse {p}: {exc}") from exc
         deps: List[Dependency] = []
         for pkg in data.get("package", []) or []:
             name = pkg.get("name")
@@ -186,6 +190,8 @@ class CargoLockParser(BaseParser):
 
 
 class GoSumParser(BaseParser):
+    """Expose checksum entries for callers; go.sum is not a resolved dependency graph."""
+
     name = "go-sum"
 
     @classmethod
@@ -196,8 +202,8 @@ class GoSumParser(BaseParser):
         p = Path(path)
         try:
             lines = p.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return []
+        except (OSError, UnicodeError) as exc:
+            raise ValueError(f"cannot read {p}: {exc}") from exc
         deps: List[Dependency] = []
         seen = set()
         for raw in lines:
@@ -206,9 +212,10 @@ class GoSumParser(BaseParser):
                 continue
             mod = parts[0]
             ver = parts[1].split("/")[0]
-            if mod in seen:
+            key = (mod, ver)
+            if key in seen:
                 continue
-            seen.add(mod)
+            seen.add(key)
             deps.append(Dependency(
                 name=mod,
                 version=ver,
@@ -222,4 +229,4 @@ class GoSumParser(BaseParser):
         return deps
 
 
-LOCKFILE_PARSERS = [PackageLockParser, PoetryLockParser, CargoLockParser, GoSumParser]
+LOCKFILE_PARSERS = [PackageLockParser, PoetryLockParser, CargoLockParser]

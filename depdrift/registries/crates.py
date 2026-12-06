@@ -32,7 +32,7 @@ class CratesRegistry(BaseRegistry):
             r.raise_for_status()
             data = r.json()
         except Exception as e:  # noqa: BLE001
-            info.found = False
+            info.found = None
             info.error = str(e)
             return info
 
@@ -44,16 +44,22 @@ class CratesRegistry(BaseRegistry):
         info.repository = crate.get("repository")
         info.license = None
         info.weekly_downloads = None
+        info.downloads_known = False
 
         # versions
         versions = data.get("versions", [])
+        info.yanked_versions = {
+            version["num"]: bool(version.get("yanked"))
+            for version in versions if version.get("num")
+        }
         if versions:
-            latest = versions[0]
+            latest = next(
+                (version for version in versions if version.get("num") == info.latest_version),
+                versions[0],
+            )
             info.published_at = _parse_dt(latest.get("created_at"))
             info.license = latest.get("license")
-            info.yanked = bool(latest.get("yanked"))
-            # total downloads as popularity proxy
-        info.weekly_downloads = crate.get("downloads")
+            info.yanked = info.yanked_versions.get(info.latest_version, bool(latest.get("yanked")))
 
         # maintainers
         try:
@@ -61,8 +67,10 @@ class CratesRegistry(BaseRegistry):
             if mr.ok:
                 owners = mr.json().get("users", [])
                 info.maintainers = [Maintainer(o.get("name") or o.get("login", ""), None) for o in owners]
-        except Exception:  # noqa: BLE001, S110
-            pass
+            else:
+                info.maintainers_known = False
+        except Exception:  # noqa: BLE001
+            info.maintainers_known = False
 
         # first published
         if versions:
