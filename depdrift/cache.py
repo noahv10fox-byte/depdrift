@@ -18,8 +18,10 @@ def _key(ecosystem: str, name: str) -> str:
 
 
 def get(ecosystem: str, name: str, ttl: int = DEFAULT_TTL) -> Optional[dict]:
+    if CACHE_DIR.is_symlink() or not CACHE_DIR.is_dir():
+        return None
     p = CACHE_DIR / _key(ecosystem, name)
-    if not p.is_file():
+    if not p.is_file() or p.is_symlink():
         return None
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -32,6 +34,8 @@ def get(ecosystem: str, name: str, ttl: int = DEFAULT_TTL) -> Optional[dict]:
 
 def set(ecosystem: str, name: str, value: Any) -> None:
     try:
+        if CACHE_DIR.is_symlink():
+            return
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         p = CACHE_DIR / _key(ecosystem, name)
         tmp = p.with_suffix(".tmp")
@@ -43,7 +47,7 @@ def set(ecosystem: str, name: str, value: Any) -> None:
 
 def clear() -> int:
     n = 0
-    if CACHE_DIR.exists():
+    if CACHE_DIR.is_dir() and not CACHE_DIR.is_symlink():
         for f in CACHE_DIR.glob("*.json"):
             try:
                 f.unlink()
