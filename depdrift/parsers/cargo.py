@@ -57,16 +57,18 @@ class CargoParser(BaseParser):
                 else:
                     ver = "*"
                 source, local = dependency_source(spec)
-                deps.append(Dependency(
-                    name=name,
-                    version=str(ver),
-                    ecosystem="cargo",
-                    manifest=str(p),
-                    direct=True,
-                    group=group,
-                    local=local,
-                    source=source,
-                ))
+                deps.append(
+                    Dependency(
+                        name=name,
+                        version=str(ver),
+                        ecosystem="cargo",
+                        manifest=str(p),
+                        direct=True,
+                        group=group,
+                        local=local,
+                        source=source,
+                    )
+                )
 
         _add("dependencies", "dependencies")
         _add("dev-dependencies", "devDependencies")
@@ -75,18 +77,39 @@ class CargoParser(BaseParser):
         # workspace dependencies
         ws = (data.get("workspace") or {}).get("dependencies") or {}
         for name, spec in ws.items():
-            ver = spec if isinstance(spec, str) else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+            ver = (
+                spec
+                if isinstance(spec, str)
+                else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+            )
             source, local = dependency_source(spec)
-            deps.append(Dependency(name, str(ver), "cargo", str(p), True, "workspace",
-                                   local=local, source=source))
+            deps.append(
+                Dependency(
+                    name, str(ver), "cargo", str(p), True, "workspace", local=local, source=source
+                )
+            )
 
         # target-specific
         for tdata in (data.get("target") or {}).values():
             for sec in ("dependencies", "dev-dependencies", "build-dependencies"):
                 for name, spec in ((tdata or {}).get(sec) or {}).items():
-                    ver = spec if isinstance(spec, str) else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+                    ver = (
+                        spec
+                        if isinstance(spec, str)
+                        else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+                    )
                     source, local = dependency_source(spec)
-                    deps.append(Dependency(name, str(ver), "cargo", str(p), True, f"target:{sec}",
-                                           local=local, source=source))
+                    deps.append(
+                        Dependency(
+                            name,
+                            str(ver),
+                            "cargo",
+                            str(p),
+                            True,
+                            f"target:{sec}",
+                            local=local,
+                            source=source,
+                        )
+                    )
 
         return deps

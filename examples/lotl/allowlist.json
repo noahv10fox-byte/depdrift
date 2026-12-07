@@ -1,0 +1,7 @@
+{
+  "allow": [
+    {"host": "ws-042", "account": "CORP\\svc-patch", "binary": "powershell", "parent": "services.exe"},
+    {"host": "ws-042", "account": "CORP\\dba", "signal": "baseline_rare"},
+    {"host": "fs-01"}
+  ]
+}

@@ -20,6 +20,7 @@ except ImportError:  # pragma: no cover
     except ImportError:
         tomllib = None  # type: ignore
 
+
 def _source_for_url(url: str) -> tuple[str, bool]:
     scheme = urlsplit(url).scheme.lower()
     local = scheme in {"file", "git+file"} or not scheme
@@ -59,10 +60,18 @@ class PyProjectParser(BaseParser):
                 ver = "*"
             else:
                 ver = str(requirement.specifier) or "*"
-            deps.append(Dependency(
-                requirement.name, ver, "pypi", str(p), True, "dependencies",
-                local=local, source=source,
-            ))
+            deps.append(
+                Dependency(
+                    requirement.name,
+                    ver,
+                    "pypi",
+                    str(p),
+                    True,
+                    "dependencies",
+                    local=local,
+                    source=source,
+                )
+            )
         for group_name, items in (project.get("optional-dependencies") or {}).items():
             for spec in items or []:
                 try:
@@ -76,18 +85,33 @@ class PyProjectParser(BaseParser):
                     ver = "*"
                 else:
                     ver = str(requirement.specifier) or "*"
-                deps.append(Dependency(
-                    requirement.name, ver, "pypi", str(p), True, f"optional:{group_name}",
-                    local=local, source=source,
-                ))
+                deps.append(
+                    Dependency(
+                        requirement.name,
+                        ver,
+                        "pypi",
+                        str(p),
+                        True,
+                        f"optional:{group_name}",
+                        local=local,
+                        source=source,
+                    )
+                )
 
         # Poetry
         poetry = (data.get("tool") or {}).get("poetry") or {}
-        for section, group in (("dependencies", "dependencies"), ("dev-dependencies", "devDependencies")):
+        for section, group in (
+            ("dependencies", "dependencies"),
+            ("dev-dependencies", "devDependencies"),
+        ):
             for name, spec in (poetry.get(section) or {}).items():
                 if name.lower() == "python":
                     continue
-                ver = spec if isinstance(spec, str) else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+                ver = (
+                    spec
+                    if isinstance(spec, str)
+                    else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+                )
                 source = None
                 local = False
                 if isinstance(spec, dict):
@@ -99,12 +123,19 @@ class PyProjectParser(BaseParser):
                         source, local = _source_for_url(str(spec["url"]))
                     elif spec.get("source") and str(spec["source"]).casefold() != "pypi":
                         source = "custom-registry"
-                deps.append(Dependency(name, str(ver), "pypi", str(p), True, group,
-                                       local=local, source=source))
+                deps.append(
+                    Dependency(
+                        name, str(ver), "pypi", str(p), True, group, local=local, source=source
+                    )
+                )
         # Poetry group.dependencies
         for gname, gdata in (poetry.get("group") or {}).items():
             for name, spec in ((gdata or {}).get("dependencies") or {}).items():
-                ver = spec if isinstance(spec, str) else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+                ver = (
+                    spec
+                    if isinstance(spec, str)
+                    else (spec.get("version", "*") if isinstance(spec, dict) else "*")
+                )
                 source = None
                 local = False
                 if isinstance(spec, dict):
@@ -116,7 +147,17 @@ class PyProjectParser(BaseParser):
                         source, local = _source_for_url(str(spec["url"]))
                     elif spec.get("source") and str(spec["source"]).casefold() != "pypi":
                         source = "custom-registry"
-                deps.append(Dependency(name, str(ver), "pypi", str(p), True,
-                                       f"poetry:{gname}", local=local, source=source))
+                deps.append(
+                    Dependency(
+                        name,
+                        str(ver),
+                        "pypi",
+                        str(p),
+                        True,
+                        f"poetry:{gname}",
+                        local=local,
+                        source=source,
+                    )
+                )
 
         return deps

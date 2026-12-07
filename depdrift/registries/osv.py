@@ -17,7 +17,12 @@ ECOSYSTEM_MAP = {"npm": "npm", "pypi": "PyPI", "go": "Go", "cargo": "crates.io"}
 
 
 def _cve_to_dict(c: CVE) -> dict:
-    return {"id": c.id, "severity": c.severity, "summary": c.summary, "fixed_version": c.fixed_version}
+    return {
+        "id": c.id,
+        "severity": c.severity,
+        "summary": c.summary,
+        "fixed_version": c.fixed_version,
+    }
 
 
 def _dict_to_cve(d: dict) -> CVE:
@@ -31,8 +36,12 @@ def _dict_to_cve(d: dict) -> CVE:
         raise TypeError("invalid vulnerability summary in cache entry")
     if d.get("fixed_version") is not None and not isinstance(d["fixed_version"], str):
         raise TypeError("invalid fixed version in vulnerability cache entry")
-    return CVE(id=d.get("id", ""), severity=d.get("severity", "MEDIUM"),
-               summary=d.get("summary", ""), fixed_version=d.get("fixed_version"))
+    return CVE(
+        id=d.get("id", ""),
+        severity=d.get("severity", "MEDIUM"),
+        summary=d.get("summary", ""),
+        fixed_version=d.get("fixed_version"),
+    )
 
 
 def _package_matches(affected_package: dict, name: str, ecosystem: str) -> bool:
@@ -97,9 +106,12 @@ def _fixed_version(affected: dict, current_version: str) -> Optional[str]:
                 candidates.append(fixed)
                 lower = _version(introduced) if introduced else None
                 upper = _version(fixed)
-                if current is not None and upper is not None and (
-                    lower is None or lower <= current
-                ) and current < upper:
+                if (
+                    current is not None
+                    and upper is not None
+                    and (lower is None or lower <= current)
+                    and current < upper
+                ):
                     matching.append(fixed)
                 introduced = None
             elif "last_affected" in event or "limit" in event:
@@ -115,8 +127,13 @@ def _fixed_version(affected: dict, current_version: str) -> Optional[str]:
     return next(iter(unique_candidates)) if len(unique_candidates) == 1 else None
 
 
-def fetch_cves(name: str, ecosystem: str, version: Optional[str] = None,
-               use_cache: bool = True, allow_network: bool = True) -> Optional[list[CVE]]:
+def fetch_cves(
+    name: str,
+    ecosystem: str,
+    version: Optional[str] = None,
+    use_cache: bool = True,
+    allow_network: bool = True,
+) -> Optional[list[CVE]]:
     if not is_safe_package_name(name):
         return []
     eco = ECOSYSTEM_MAP.get(ecosystem, ecosystem)
@@ -182,9 +199,13 @@ def fetch_cves(name: str, ecosystem: str, version: Optional[str] = None,
                 try:
                     from cvss import CVSS2, CVSS3, CVSS4
 
-                    parser = (CVSS4 if score_str.startswith("CVSS:4")
-                              else CVSS3 if score_str.startswith("CVSS:3")
-                              else CVSS2)
+                    parser = (
+                        CVSS4
+                        if score_str.startswith("CVSS:4")
+                        else CVSS3
+                        if score_str.startswith("CVSS:3")
+                        else CVSS2
+                    )
                     sc = parser(score_str).scores()[0]
                 except (ImportError, ValueError):
                     continue
@@ -215,8 +236,7 @@ def fetch_cves(name: str, ecosystem: str, version: Optional[str] = None,
         if affected and not matching:
             continue
         fixed_versions = {
-            fixed for aff in matching
-            if (fixed := _fixed_version(aff, cache_version))
+            fixed for aff in matching if (fixed := _fixed_version(aff, cache_version))
         }
         fixed = next(iter(fixed_versions)) if len(fixed_versions) == 1 else None
         summary = vuln.get("summary")

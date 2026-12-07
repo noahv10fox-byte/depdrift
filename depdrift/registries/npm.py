@@ -93,21 +93,23 @@ class NpmRegistry(BaseRegistry):
 
         # maintainers
         maintainers = data.get("maintainers") or latest_meta.get("maintainers") or []
-        info.maintainers_known = (
-            "maintainers" in data or "maintainers" in latest_meta
-        )
+        info.maintainers_known = "maintainers" in data or "maintainers" in latest_meta
         info.maintainers = [Maintainer(m.get("name", ""), m.get("email")) for m in maintainers]
 
         # time
         times = data.get("time", {})
         if info.latest_version and info.latest_version in times:
             try:
-                info.published_at = datetime.fromisoformat(times[info.latest_version].replace("Z", "+00:00"))
+                info.published_at = datetime.fromisoformat(
+                    times[info.latest_version].replace("Z", "+00:00")
+                )
             except ValueError:
                 pass
         if "created" in times:
             try:
-                info.first_published_at = datetime.fromisoformat(times["created"].replace("Z", "+00:00"))
+                info.first_published_at = datetime.fromisoformat(
+                    times["created"].replace("Z", "+00:00")
+                )
             except ValueError:
                 pass
 

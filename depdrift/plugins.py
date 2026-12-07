@@ -15,7 +15,10 @@ def apply_rules(reports: List[HealthReport], cfg: dict) -> List[HealthReport]:
             # rule: {name_contains, ecosystem, min_score, flag}
             if rule.get("ecosystem") and r.dependency.ecosystem != rule["ecosystem"]:
                 continue
-            if rule.get("name_contains") and rule["name_contains"].lower() not in r.dependency.name.lower():
+            if (
+                rule.get("name_contains")
+                and rule["name_contains"].lower() not in r.dependency.name.lower()
+            ):
                 continue
             if rule.get("max_score") is not None and r.score > rule["max_score"]:
                 continue

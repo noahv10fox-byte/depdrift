@@ -74,33 +74,27 @@ def test_vulnerability_queries_require_a_resolved_or_exact_version():
     from depdrift.models import Dependency
     from depdrift.versions import known_package_version
 
-    assert known_package_version(
-        Dependency("pkg", "1.2.3", "npm", "package.json")
-    ) == "1.2.3"
-    assert known_package_version(
-        Dependency("pkg", "==1.2.3", "pypi", "requirements.txt")
-    ) == "1.2.3"
-    assert known_package_version(
-        Dependency("pkg", "==1.0", "pypi", "requirements.txt")
-    ) == "1.0"
-    assert known_package_version(
-        Dependency("pkg", ">=1.2.3", "pypi", "requirements.txt")
-    ) is None
-    assert known_package_version(
-        Dependency("pkg", "1.2.3", "cargo", "Cargo.toml")
-    ) is None
-    assert known_package_version(
-        Dependency("pkg", "=1.2.3", "cargo", "Cargo.toml")
-    ) == "1.2.3"
-    assert known_package_version(
-        Dependency("example.com/pkg", "v1.2.3", "go", "go.mod")
-    ) is None
-    assert known_package_version(
-        Dependency("pkg", "*", "npm", "package-lock.json", resolved_version="*")
-    ) is None
-    assert known_package_version(
-        Dependency("pkg", "1.2.3", "pypi", "poetry.lock", resolved_version="*")
-    ) is None
+    assert known_package_version(Dependency("pkg", "1.2.3", "npm", "package.json")) == "1.2.3"
+    assert (
+        known_package_version(Dependency("pkg", "==1.2.3", "pypi", "requirements.txt")) == "1.2.3"
+    )
+    assert known_package_version(Dependency("pkg", "==1.0", "pypi", "requirements.txt")) == "1.0"
+    assert known_package_version(Dependency("pkg", ">=1.2.3", "pypi", "requirements.txt")) is None
+    assert known_package_version(Dependency("pkg", "1.2.3", "cargo", "Cargo.toml")) is None
+    assert known_package_version(Dependency("pkg", "=1.2.3", "cargo", "Cargo.toml")) == "1.2.3"
+    assert known_package_version(Dependency("example.com/pkg", "v1.2.3", "go", "go.mod")) is None
+    assert (
+        known_package_version(
+            Dependency("pkg", "*", "npm", "package-lock.json", resolved_version="*")
+        )
+        is None
+    )
+    assert (
+        known_package_version(
+            Dependency("pkg", "1.2.3", "pypi", "poetry.lock", resolved_version="*")
+        )
+        is None
+    )
 
 
 def test_pypi_allowlist_matches_normalized_project_names(tmp_path):
@@ -111,16 +105,19 @@ def test_pypi_allowlist_matches_normalized_project_names(tmp_path):
         encoding="utf-8",
     )
     reports = _scan(
-        tmp_path, no_network=True, use_cache=False,
-        ecosystem_filter=None, cfg={"allowlist": ["foo.bar"]},
+        tmp_path,
+        no_network=True,
+        use_cache=False,
+        ecosystem_filter=None,
+        cfg={"allowlist": ["foo.bar"]},
     )
     assert reports == []
 
 
 def test_min_score_does_not_fail_for_local_workspace_dependency(tmp_path):
-    (tmp_path / "package.json").write_text(json.dumps({
-        "dependencies": {"local-lib": "workspace:*"}
-    }), encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"local-lib": "workspace:*"}}), encoding="utf-8"
+    )
     res = CliRunner().invoke(
         main, ["scan", str(tmp_path), "--no-network", "--min-score", "100", "-f", "json"]
     )
@@ -128,9 +125,10 @@ def test_min_score_does_not_fail_for_local_workspace_dependency(tmp_path):
 
 
 def test_min_score_fails_for_unverified_remote_source(tmp_path):
-    (tmp_path / "package.json").write_text(json.dumps({
-        "dependencies": {"remote-lib": "git+https://example.test/lib.git"}
-    }), encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"remote-lib": "git+https://example.test/lib.git"}}),
+        encoding="utf-8",
+    )
     res = CliRunner().invoke(
         main, ["scan", str(tmp_path), "--no-network", "--min-score", "100", "-f", "json"]
     )
@@ -177,7 +175,8 @@ def test_cache_clear():
 
 def test_no_lockfiles_flag(tmp_path):
     (tmp_path / "package.json").write_text(
-        '{"name":"t","dependencies":{"lodash":"4.17.20"}}', encoding="utf-8")
+        '{"name":"t","dependencies":{"lodash":"4.17.20"}}', encoding="utf-8"
+    )
     runner = CliRunner()
     res = runner.invoke(main, ["scan", str(tmp_path), "--no-network", "--no-lockfiles"])
     assert res.exit_code == 0
@@ -185,12 +184,15 @@ def test_no_lockfiles_flag(tmp_path):
 
 def test_offline_cve_cache(tmp_path):
     (tmp_path / "package.json").write_text(
-        '{"name":"t","dependencies":{"lodash":"4.17.20"}}', encoding="utf-8")
+        '{"name":"t","dependencies":{"lodash":"4.17.20"}}', encoding="utf-8"
+    )
     # prime the CVE cache as if previously fetched online
-    cache.set_cves("npm", "lodash", "4.17.20", [
-        {"id": "CVE-CACHED", "severity": "HIGH",
-         "summary": "cached", "fixed_version": "4.17.21"}
-    ])
+    cache.set_cves(
+        "npm",
+        "lodash",
+        "4.17.20",
+        [{"id": "CVE-CACHED", "severity": "HIGH", "summary": "cached", "fixed_version": "4.17.21"}],
+    )
     runner = CliRunner()
     res = runner.invoke(main, ["scan", str(tmp_path), "--no-network", "-f", "json"])
     assert res.exit_code == 0
@@ -199,16 +201,22 @@ def test_offline_cve_cache(tmp_path):
 
 def test_transitive_provenance(tmp_path):
     (tmp_path / "package.json").write_text(
-        '{"name":"t","dependencies":{"foo":"1.0.0"}}', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text(json.dumps({
-        "name": "t",
-        "lockfileVersion": 2,
-        "packages": {
-            "": {"dependencies": {"foo": "1.0.0"}},
-            "node_modules/foo": {"version": "1.0.0"},
-            "node_modules/foo/node_modules/bar": {"version": "2.0.0"},
-        }
-    }), encoding="utf-8")
+        '{"name":"t","dependencies":{"foo":"1.0.0"}}', encoding="utf-8"
+    )
+    (tmp_path / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "name": "t",
+                "lockfileVersion": 2,
+                "packages": {
+                    "": {"dependencies": {"foo": "1.0.0"}},
+                    "node_modules/foo": {"version": "1.0.0"},
+                    "node_modules/foo/node_modules/bar": {"version": "2.0.0"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     runner = CliRunner()
     res = runner.invoke(main, ["scan", str(tmp_path), "--no-network", "-f", "json"])
     assert res.exit_code == 0
@@ -220,16 +228,22 @@ def test_transitive_provenance(tmp_path):
 
 def test_transitive_lockfile(tmp_path):
     (tmp_path / "package.json").write_text(
-        '{"name":"t","dependencies":{"foo":"1.0.0"}}', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text(json.dumps({
-        "name": "t",
-        "lockfileVersion": 2,
-        "packages": {
-            "": {"dependencies": {"foo": "1.0.0"}},
-            "node_modules/foo": {"version": "1.0.0"},
-            "node_modules/foo/node_modules/bar": {"version": "2.0.0"},
-        }
-    }), encoding="utf-8")
+        '{"name":"t","dependencies":{"foo":"1.0.0"}}', encoding="utf-8"
+    )
+    (tmp_path / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "name": "t",
+                "lockfileVersion": 2,
+                "packages": {
+                    "": {"dependencies": {"foo": "1.0.0"}},
+                    "node_modules/foo": {"version": "1.0.0"},
+                    "node_modules/foo/node_modules/bar": {"version": "2.0.0"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     runner = CliRunner()
     # default: includes transitive dep 'bar'
     res = runner.invoke(main, ["scan", str(tmp_path), "--no-network", "-f", "json"])
@@ -239,7 +253,9 @@ def test_transitive_lockfile(tmp_path):
     assert "foo" in names
     assert "bar" in names
     # --no-lockfiles: only direct dep 'foo'
-    res2 = runner.invoke(main, ["scan", str(tmp_path), "--no-network", "--no-lockfiles", "-f", "json"])
+    res2 = runner.invoke(
+        main, ["scan", str(tmp_path), "--no-network", "--no-lockfiles", "-f", "json"]
+    )
     assert res2.exit_code == 0
     data2 = json.loads(res2.stdout)
     names2 = {d["name"] for d in data2}
@@ -315,10 +331,19 @@ def test_diff_exits_nonzero_on_regression(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(cli, "_scan", lambda *args, **kwargs: [report])
     baseline = tmp_path / "baseline.json"
-    baseline.write_text(json.dumps([{
-        "name": "pkg", "ecosystem": "npm", "version": "1.0.0",
-        "score": 90,
-    }]), encoding="utf-8")
+    baseline.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "pkg",
+                    "ecosystem": "npm",
+                    "version": "1.0.0",
+                    "score": 90,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
     res = CliRunner().invoke(main, ["diff", str(tmp_path), "--baseline", str(baseline)])
     assert res.exit_code == 1
     assert "Regressions" in res.output
@@ -329,10 +354,19 @@ def test_diff_detects_go_module_case_variant_as_new(tmp_path, monkeypatch):
     from depdrift.models import Dependency, HealthReport
 
     baseline = tmp_path / "baseline.json"
-    baseline.write_text(json.dumps([{
-        "name": "example.com/Foo", "ecosystem": "go", "version": "v1.0.0",
-        "score": 80,
-    }]), encoding="utf-8")
+    baseline.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "example.com/Foo",
+                    "ecosystem": "go",
+                    "version": "v1.0.0",
+                    "score": 80,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
     current = [
         HealthReport(
             dependency=Dependency(name, "v1.0.0", "go", "go.mod"),
@@ -342,9 +376,7 @@ def test_diff_detects_go_module_case_variant_as_new(tmp_path, monkeypatch):
     ]
     monkeypatch.setattr(cli, "_scan", lambda *args, **kwargs: current)
 
-    result = CliRunner().invoke(
-        main, ["diff", str(tmp_path), "--baseline", str(baseline)]
-    )
+    result = CliRunner().invoke(main, ["diff", str(tmp_path), "--baseline", str(baseline)])
     assert result.exit_code == 0
     assert "New dependencies" in result.output
     assert "example.com/foo" in result.output
@@ -355,19 +387,29 @@ def test_diff_detects_dependency_source_change(tmp_path, monkeypatch):
     from depdrift.models import Dependency, HealthReport
 
     baseline = tmp_path / "baseline.json"
-    baseline.write_text(json.dumps([{
-        "name": "same-package", "ecosystem": "cargo", "version": "1.0.0",
-        "source": "git", "score": 80,
-    }]), encoding="utf-8")
-    current = [HealthReport(
-        dependency=Dependency("same-package", "1.0.0", "cargo", "Cargo.toml"),
-        score=80,
-    )]
+    baseline.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "same-package",
+                    "ecosystem": "cargo",
+                    "version": "1.0.0",
+                    "source": "git",
+                    "score": 80,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    current = [
+        HealthReport(
+            dependency=Dependency("same-package", "1.0.0", "cargo", "Cargo.toml"),
+            score=80,
+        )
+    ]
     monkeypatch.setattr(cli, "_scan", lambda *args, **kwargs: current)
 
-    result = CliRunner().invoke(
-        main, ["diff", str(tmp_path), "--baseline", str(baseline)]
-    )
+    result = CliRunner().invoke(main, ["diff", str(tmp_path), "--baseline", str(baseline)])
     assert result.exit_code == 0
     assert "New dependencies" in result.output
     assert "Removed dependencies" in result.output

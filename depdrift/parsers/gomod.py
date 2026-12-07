@@ -39,7 +39,7 @@ class GoModParser(BaseParser):
                 in_replace = False
                 continue
             if line.startswith("replace ") and not line.startswith("replace ("):
-                replacement = line[len("replace "):].split("//", 1)[0].strip()
+                replacement = line[len("replace ") :].split("//", 1)[0].strip()
                 _record_replacement(replacement, replacements)
                 continue
             if in_replace:
@@ -54,13 +54,22 @@ class GoModParser(BaseParser):
                 in_require = False
                 continue
             if line.startswith("require ") and not line.startswith("require ("):
-                line = line[len("require "):].strip()
+                line = line[len("require ") :].strip()
                 indirect = line.endswith("// indirect")
                 line = line.split("//", 1)[0].strip()
                 m = _REQ.match(line)
                 if m:
-                    deps.append(Dependency(m.group(1), m.group(2), "go", str(p), not indirect,
-                                           "dependencies", transitive=indirect))
+                    deps.append(
+                        Dependency(
+                            m.group(1),
+                            m.group(2),
+                            "go",
+                            str(p),
+                            not indirect,
+                            "dependencies",
+                            transitive=indirect,
+                        )
+                    )
                 continue
             if in_require:
                 if not line or line.startswith("//"):
@@ -69,8 +78,17 @@ class GoModParser(BaseParser):
                 line = line.split("//", 1)[0].strip()
                 m = _REQ.match(line)
                 if m:
-                    deps.append(Dependency(m.group(1), m.group(2), "go", str(p), not indirect,
-                                           "dependencies", transitive=indirect))
+                    deps.append(
+                        Dependency(
+                            m.group(1),
+                            m.group(2),
+                            "go",
+                            str(p),
+                            not indirect,
+                            "dependencies",
+                            transitive=indirect,
+                        )
+                    )
         for dep in deps:
             replacement_source = replacements.get((dep.name, dep.version))
             if replacement_source is None:

@@ -115,14 +115,27 @@ class HealthReport:
             "suspicious": self.suspicious,
             "flags": self.flags,
             "typosquat_candidate": self.typosquat_candidate,
-            "cves": [{"id": c.id, "severity": c.severity, "summary": c.summary,
-                      "fixed_version": c.fixed_version} for c in self.cves],
+            "cves": [
+                {
+                    "id": c.id,
+                    "severity": c.severity,
+                    "summary": c.summary,
+                    "fixed_version": c.fixed_version,
+                }
+                for c in self.cves
+            ],
             "cves_known": self.cves_known,
             "registry": {
                 "latest_version": self.registry.latest_version if self.registry else None,
-                "published_at": self.registry.published_at.isoformat() if (self.registry and self.registry.published_at) else None,
-                "first_published_at": self.registry.first_published_at.isoformat() if (self.registry and self.registry.first_published_at) else None,
-                "maintainers": [m.name for m in (self.registry.maintainers if self.registry else [])],
+                "published_at": self.registry.published_at.isoformat()
+                if (self.registry and self.registry.published_at)
+                else None,
+                "first_published_at": self.registry.first_published_at.isoformat()
+                if (self.registry and self.registry.first_published_at)
+                else None,
+                "maintainers": [
+                    m.name for m in (self.registry.maintainers if self.registry else [])
+                ],
                 "maintainers_known": self.registry.maintainers_known if self.registry else False,
                 "weekly_downloads": self.registry.weekly_downloads if self.registry else None,
                 "downloads_known": self.registry.downloads_known if self.registry else False,
@@ -135,7 +148,13 @@ class HealthReport:
                 "install_scripts": self.registry.install_scripts if self.registry else [],
             },
             "signals": [
-                {"key": s.key, "label": s.label, "value": s.value, "weight": s.weight, "detail": s.detail}
+                {
+                    "key": s.key,
+                    "label": s.label,
+                    "value": s.value,
+                    "weight": s.weight,
+                    "detail": s.detail,
+                }
                 for s in self.signals
             ],
             "explain": self.explain,

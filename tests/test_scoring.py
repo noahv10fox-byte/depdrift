@@ -99,8 +99,11 @@ def test_missing_release_date_is_neutral_not_zero():
 
 def test_invalid_registry_score_metadata_is_treated_as_unknown():
     reg = RegistryInfo(
-        "pkg", "npm", found=True,
-        weekly_downloads="unknown", license={"type": "MIT"},
+        "pkg",
+        "npm",
+        found=True,
+        weekly_downloads="unknown",
+        license={"type": "MIT"},
     )
     report = _make("pkg", "npm", reg)
     signals = {signal.key: signal for signal in report.signals}
@@ -112,7 +115,10 @@ def test_invalid_registry_score_metadata_is_treated_as_unknown():
 
 def test_safe_install_script_is_not_automatically_suspicious():
     reg = RegistryInfo(
-        name="pkg", ecosystem="npm", found=True, license="MIT",
+        name="pkg",
+        ecosystem="npm",
+        found=True,
+        license="MIT",
         install_scripts=["postinstall: echo ready"],
     )
     report = _make("pkg", "npm", reg)

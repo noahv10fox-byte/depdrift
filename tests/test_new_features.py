@@ -26,7 +26,10 @@ def _write(tmp, name, content):
 
 def test_cargo_parser():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "Cargo.toml", """
+        path = _write(
+            d,
+            "Cargo.toml",
+            """
 [package]
 name = "demo"
 version = "0.1.0"
@@ -37,7 +40,8 @@ tokio = { version = "1", features = ["full"] }
 
 [dev-dependencies]
 rand = "0.8"
-""")
+""",
+        )
         deps = CargoParser().parse(path)
         names = {dep.name for dep in deps}
         assert "serde" in names
@@ -48,16 +52,22 @@ rand = "0.8"
 
 def test_package_lock_parser():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "package-lock.json", json.dumps({
-            "name": "demo",
-            "lockfileVersion": 3,
-            "packages": {
-                "": {"name": "demo"},
-                "node_modules/react": {"version": "18.2.0"},
-                "node_modules/lodash": {"version": "4.17.21", "dev": True},
-                "node_modules/react/node_modules/loose-envify": {"version": "1.4.0"},
-            }
-        }))
+        path = _write(
+            d,
+            "package-lock.json",
+            json.dumps(
+                {
+                    "name": "demo",
+                    "lockfileVersion": 3,
+                    "packages": {
+                        "": {"name": "demo"},
+                        "node_modules/react": {"version": "18.2.0"},
+                        "node_modules/lodash": {"version": "4.17.21", "dev": True},
+                        "node_modules/react/node_modules/loose-envify": {"version": "1.4.0"},
+                    },
+                }
+            ),
+        )
         deps = PackageLockParser().parse(path)
         names = {d.name for d in deps}
         assert "react" in names
@@ -70,13 +80,22 @@ def test_package_lock_parser():
 
 def test_package_lock_uses_root_dependencies_for_directness():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "package-lock.json", json.dumps({
-            "packages": {
-                "": {"dependencies": {"app": "1.0.0"}},
-                "node_modules/app": {"version": "1.0.0", "dependencies": {"hoisted": "2.0.0"}},
-                "node_modules/hoisted": {"version": "2.0.0"},
-            }
-        }))
+        path = _write(
+            d,
+            "package-lock.json",
+            json.dumps(
+                {
+                    "packages": {
+                        "": {"dependencies": {"app": "1.0.0"}},
+                        "node_modules/app": {
+                            "version": "1.0.0",
+                            "dependencies": {"hoisted": "2.0.0"},
+                        },
+                        "node_modules/hoisted": {"version": "2.0.0"},
+                    }
+                }
+            ),
+        )
         deps = PackageLockParser().parse(path)
         hoisted = next(dep for dep in deps if dep.name == "hoisted")
         assert hoisted.transitive is True
@@ -85,40 +104,52 @@ def test_package_lock_uses_root_dependencies_for_directness():
 
 def test_package_lock_preserves_distinct_installed_versions():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "package-lock.json", json.dumps({
-            "packages": {
-                "": {},
-                "node_modules/shared": {"version": "1.0.0"},
-                "node_modules/a/node_modules/shared": {"version": "2.0.0"},
-            }
-        }))
+        path = _write(
+            d,
+            "package-lock.json",
+            json.dumps(
+                {
+                    "packages": {
+                        "": {},
+                        "node_modules/shared": {"version": "1.0.0"},
+                        "node_modules/a/node_modules/shared": {"version": "2.0.0"},
+                    }
+                }
+            ),
+        )
         deps = PackageLockParser().parse(path)
         assert {dep.resolved_version for dep in deps if dep.name == "shared"} == {"1.0.0", "2.0.0"}
 
 
 def test_package_lock_marks_private_git_and_workspace_sources(tmp_path):
-    path = _write(str(tmp_path), "package-lock.json", json.dumps({
-        "packages": {
-            "": {},
-            "node_modules/public": {
-                "version": "1.0.0",
-                "resolved": "https://registry.npmjs.org/public/-/public-1.0.0.tgz",
-            },
-            "node_modules/private": {
-                "version": "1.0.0",
-                "resolved": "https://packages.example.test/npm/private/-/private-1.0.0.tgz",
-            },
-            "node_modules/git-package": {
-                "version": "1.0.0",
-                "resolved": "git+https://example.test/team/git-package.git#abc123",
-            },
-            "node_modules/workspace-package": {
-                "version": "1.0.0",
-                "resolved": "packages/workspace-package",
-                "link": True,
-            },
-        }
-    }))
+    path = _write(
+        str(tmp_path),
+        "package-lock.json",
+        json.dumps(
+            {
+                "packages": {
+                    "": {},
+                    "node_modules/public": {
+                        "version": "1.0.0",
+                        "resolved": "https://registry.npmjs.org/public/-/public-1.0.0.tgz",
+                    },
+                    "node_modules/private": {
+                        "version": "1.0.0",
+                        "resolved": "https://packages.example.test/npm/private/-/private-1.0.0.tgz",
+                    },
+                    "node_modules/git-package": {
+                        "version": "1.0.0",
+                        "resolved": "git+https://example.test/team/git-package.git#abc123",
+                    },
+                    "node_modules/workspace-package": {
+                        "version": "1.0.0",
+                        "resolved": "packages/workspace-package",
+                        "link": True,
+                    },
+                }
+            }
+        ),
+    )
     deps = {dep.name: dep for dep in PackageLockParser().parse(path)}
     assert deps["public"].source is None
     assert deps["private"].source == "custom-registry"
@@ -128,16 +159,22 @@ def test_package_lock_marks_private_git_and_workspace_sources(tmp_path):
 
 
 def test_npm_shrinkwrap_is_parsed_as_a_lockfile(tmp_path):
-    path = _write(str(tmp_path), "npm-shrinkwrap.json", json.dumps({
-        "lockfileVersion": 3,
-        "packages": {
-            "": {"dependencies": {"locked-package": "^1.0.0"}},
-            "node_modules/locked-package": {
-                "version": "1.2.3",
-                "resolved": "https://registry.npmjs.org/locked-package/-/locked-package-1.2.3.tgz",
-            },
-        },
-    }))
+    path = _write(
+        str(tmp_path),
+        "npm-shrinkwrap.json",
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {"dependencies": {"locked-package": "^1.0.0"}},
+                    "node_modules/locked-package": {
+                        "version": "1.2.3",
+                        "resolved": "https://registry.npmjs.org/locked-package/-/locked-package-1.2.3.tgz",
+                    },
+                },
+            }
+        ),
+    )
     deps = PackageLockParser().parse(path)
     assert len(deps) == 1
     assert deps[0].name == "locked-package"
@@ -147,14 +184,21 @@ def test_npm_shrinkwrap_is_parsed_as_a_lockfile(tmp_path):
 
 def test_package_lock_resolves_npm_alias_to_real_package():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "package-lock.json", json.dumps({
-            "packages": {
-                "": {"dependencies": {"react-alias": "npm:react@^18"}},
-                "node_modules/react-alias": {
-                    "name": "react", "version": "18.2.0",
-                },
-            }
-        }))
+        path = _write(
+            d,
+            "package-lock.json",
+            json.dumps(
+                {
+                    "packages": {
+                        "": {"dependencies": {"react-alias": "npm:react@^18"}},
+                        "node_modules/react-alias": {
+                            "name": "react",
+                            "version": "18.2.0",
+                        },
+                    }
+                }
+            ),
+        )
         dep = PackageLockParser().parse(path)[0]
         assert dep.name == "react"
         assert dep.direct is True
@@ -164,15 +208,23 @@ def test_package_lock_resolves_npm_alias_to_real_package():
 def test_lockfile_merge_preserves_local_manifest_source(tmp_path):
     from depdrift.cli import _parse_all
 
-    manifest = _write(str(tmp_path), "package.json", json.dumps({
-        "dependencies": {"local-lib": "file:../local-lib"}
-    }))
-    lockfile = _write(str(tmp_path), "package-lock.json", json.dumps({
-        "packages": {
-            "": {"dependencies": {"local-lib": "file:../local-lib"}},
-            "node_modules/local-lib": {"version": "1.0.0"},
-        }
-    }))
+    manifest = _write(
+        str(tmp_path),
+        "package.json",
+        json.dumps({"dependencies": {"local-lib": "file:../local-lib"}}),
+    )
+    lockfile = _write(
+        str(tmp_path),
+        "package-lock.json",
+        json.dumps(
+            {
+                "packages": {
+                    "": {"dependencies": {"local-lib": "file:../local-lib"}},
+                    "node_modules/local-lib": {"version": "1.0.0"},
+                }
+            }
+        ),
+    )
     dep = _parse_all([Path(manifest), Path(lockfile)])[0]
     assert dep.local is True
     assert dep.source == "path"
@@ -182,15 +234,23 @@ def test_lockfile_merge_preserves_local_manifest_source(tmp_path):
 def test_pypi_lockfile_merge_uses_canonical_project_names(tmp_path):
     from depdrift.cli import _parse_all
 
-    manifest = _write(str(tmp_path), "pyproject.toml", """
+    manifest = _write(
+        str(tmp_path),
+        "pyproject.toml",
+        """
 [project]
 dependencies = ["Foo_Bar>=1.0"]
-""")
-    lockfile = _write(str(tmp_path), "poetry.lock", """
+""",
+    )
+    lockfile = _write(
+        str(tmp_path),
+        "poetry.lock",
+        """
 [[package]]
 name = "foo-bar"
 version = "1.2.3"
-""")
+""",
+    )
     deps = _parse_all([Path(manifest), Path(lockfile)])
     assert len(deps) == 1
     assert deps[0].name == "foo-bar"
@@ -201,13 +261,17 @@ version = "1.2.3"
 def test_go_module_paths_with_different_case_are_not_merged(tmp_path):
     from depdrift.cli import _parse_all
 
-    manifest = _write(str(tmp_path), "go.mod", """
+    manifest = _write(
+        str(tmp_path),
+        "go.mod",
+        """
 module example.com/app
 require (
     example.com/Foo v1.2.3
     example.com/foo v1.2.3
 )
-""")
+""",
+    )
     deps = _parse_all([Path(manifest)])
     assert {dep.name for dep in deps} == {"example.com/Foo", "example.com/foo"}
 
@@ -223,7 +287,10 @@ def test_invalid_lockfile_reports_parse_error():
 
 def test_poetry_lock_parser():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "poetry.lock", """
+        path = _write(
+            d,
+            "poetry.lock",
+            """
 [[package]]
 name = "requests"
 version = "2.31.0"
@@ -233,7 +300,8 @@ description = ""
 name = "urllib3"
 version = "2.0.0"
 description = ""
-""")
+""",
+        )
         deps = PoetryLockParser().parse(path)
         names = {d.name for d in deps}
         assert "requests" in names
@@ -242,7 +310,10 @@ description = ""
 
 
 def test_poetry_lock_preserves_nonpublic_package_sources(tmp_path):
-    path = _write(str(tmp_path), "poetry.lock", """
+    path = _write(
+        str(tmp_path),
+        "poetry.lock",
+        """
 [[package]]
 name = "public-package"
 version = "1.0.0"
@@ -274,7 +345,8 @@ type = "git"
 url = "https://example.test/team/project.git"
 reference = "main"
 resolved_reference = "abc123"
-""")
+""",
+    )
     deps = {dep.name: dep for dep in PoetryLockParser().parse(path)}
     assert deps["public-package"].source is None
     assert deps["public-explicit-package"].source is None
@@ -284,7 +356,10 @@ resolved_reference = "abc123"
 
 def test_cargo_lock_parser():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "Cargo.lock", """
+        path = _write(
+            d,
+            "Cargo.lock",
+            """
 [[package]]
 name = "serde"
 version = "1.0.1"
@@ -294,7 +369,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 name = "tokio"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-""")
+""",
+        )
         deps = CargoLockParser().parse(path)
         names = {d.name for d in deps}
         assert names == {"serde", "tokio"}
@@ -302,7 +378,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
 
 def test_cargo_lock_classifies_local_git_and_custom_registry_sources(tmp_path):
-    path = _write(str(tmp_path), "Cargo.lock", """
+    path = _write(
+        str(tmp_path),
+        "Cargo.lock",
+        """
 [[package]]
 name = "workspace-lib"
 version = "1.0.0"
@@ -316,7 +395,8 @@ source = "git+https://example.test/lib#abc123"
 name = "private-lib"
 version = "1.0.0"
 source = "registry+https://packages.example.test/index"
-""")
+""",
+    )
     deps = {dep.name: dep for dep in CargoLockParser().parse(path)}
     assert deps["workspace-lib"].local is True
     assert deps["workspace-lib"].source == "path"
@@ -327,7 +407,10 @@ source = "registry+https://packages.example.test/index"
 def test_cargo_lock_keeps_same_package_from_distinct_sources(tmp_path):
     from depdrift.cli import _parse_all
 
-    lockfile = _write(str(tmp_path), "Cargo.lock", """
+    lockfile = _write(
+        str(tmp_path),
+        "Cargo.lock",
+        """
 [[package]]
 name = "shared-crate"
 version = "1.0.0"
@@ -337,7 +420,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 name = "shared-crate"
 version = "1.0.0"
 source = "git+https://example.test/shared-crate#abc123"
-""")
+""",
+    )
     deps = _parse_all([Path(lockfile)])
     assert len(deps) == 2
     assert {dep.source for dep in deps} == {None, "git"}
@@ -345,13 +429,19 @@ source = "git+https://example.test/shared-crate#abc123"
 
 def test_sbom_omits_public_purl_for_nonpublic_sources():
     reports = [
-        HealthReport(dependency=Dependency(
-            "same-name", "1.0.0", "cargo", "Cargo.toml", source="git"
-        )),
-        HealthReport(dependency=Dependency(
-            "workspace-lib", "1.0.0", "cargo", "Cargo.toml",
-            local=True, source="path",
-        )),
+        HealthReport(
+            dependency=Dependency("same-name", "1.0.0", "cargo", "Cargo.toml", source="git")
+        ),
+        HealthReport(
+            dependency=Dependency(
+                "workspace-lib",
+                "1.0.0",
+                "cargo",
+                "Cargo.toml",
+                local=True,
+                source="path",
+            )
+        ),
     ]
     components = to_sbom(reports)["components"]
     assert all("purl" not in component for component in components)
@@ -359,7 +449,11 @@ def test_sbom_omits_public_purl_for_nonpublic_sources():
 
 def test_gosum_parser():
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "go.sum", "github.com/gin-gonic/gin v1.9.1 h1:abc\ngithub.com/gin-gonic/gin v1.9.1/go.mod h1:def\n")
+        path = _write(
+            d,
+            "go.sum",
+            "github.com/gin-gonic/gin v1.9.1 h1:abc\ngithub.com/gin-gonic/gin v1.9.1/go.mod h1:def\n",
+        )
         deps = GoSumParser().parse(path)
         assert len(deps) == 1
         assert deps[0].name == "github.com/gin-gonic/gin"
@@ -417,6 +511,7 @@ def test_typosquat_cargo():
 
 def test_malware_known():
     from depdrift.malware import is_known_malicious, suspicious_install_scripts
+
     assert is_known_malicious("event-stream", "npm", "3.3.6") is True
     assert is_known_malicious("event-stream", "npm", "4.0.0") is False
     assert is_known_malicious("requests", "npm") is False
@@ -426,6 +521,7 @@ def test_malware_known():
 
 def test_safe_package_name():
     from depdrift.registries.base import is_safe_package_name
+
     assert is_safe_package_name("requests") is True
     assert is_safe_package_name("@scope/pkg") is True
     assert is_safe_package_name("../etc/passwd") is False
@@ -437,6 +533,7 @@ def test_safe_package_name():
 
 def test_safe_package_name_ecosystems():
     from depdrift.registries.base import is_safe_package_name
+
     # npm
     assert is_safe_package_name("lodash") is True
     assert is_safe_package_name("@types/node") is True
@@ -463,9 +560,11 @@ def test_npm_alias_and_local_dependencies():
     from depdrift.parsers.npm import NpmParser
 
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "package.json", json.dumps({
-            "dependencies": {"alias": "npm:react@^18", "local": "workspace:*"}
-        }))
+        path = _write(
+            d,
+            "package.json",
+            json.dumps({"dependencies": {"alias": "npm:react@^18", "local": "workspace:*"}}),
+        )
         deps = NpmParser().parse(path)
         alias = next(dep for dep in deps if dep.name == "react")
         local = next(dep for dep in deps if dep.name == "local")
@@ -476,14 +575,19 @@ def test_npm_alias_and_local_dependencies():
 def test_sarif_uses_repo_relative_uri_and_current_version(tmp_path):
     manifest = tmp_path / "package.json"
     dep = Dependency("broken", "1.0.0", "npm", str(manifest))
-    report = compute_score(HealthReport(
-        dependency=dep,
-        registry=RegistryInfo("broken", "npm", found=False),
-    ))
+    report = compute_score(
+        HealthReport(
+            dependency=dep,
+            registry=RegistryInfo("broken", "npm", found=False),
+        )
+    )
     sarif = to_sarif([report], tmp_path)
     run = sarif["runs"][0]
     assert run["tool"]["driver"]["version"] == "0.2.0"
-    assert run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "package.json"
+    assert (
+        run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        == "package.json"
+    )
     assert "%SRCROOT%" in run["originalUriBaseIds"]
 
 
@@ -522,8 +626,7 @@ def test_sbom_omits_unresolved_version_ranges():
 
 
 def test_pypi_sbom_purl_normalizes_project_name():
-    dep = Dependency("My_Package.Name", ">=1.0", "pypi", "pyproject.toml",
-                     resolved_version="1.0.0")
+    dep = Dependency("My_Package.Name", ">=1.0", "pypi", "pyproject.toml", resolved_version="1.0.0")
     component = to_sbom([HealthReport(dependency=dep)])["components"][0]
     assert component["purl"] == "pkg:pypi/my-package-name@1.0.0"
 
@@ -562,7 +665,9 @@ def test_sarif_uses_configured_min_score(tmp_path):
 
 def test_sarif_omits_local_dependency_registry_findings(tmp_path):
     report = HealthReport(
-        dependency=Dependency("workspace-lib", "workspace:*", "npm", str(tmp_path / "package.json"), local=True),
+        dependency=Dependency(
+            "workspace-lib", "workspace:*", "npm", str(tmp_path / "package.json"), local=True
+        ),
         registry=RegistryInfo("workspace-lib", "npm", found=None, error="local dependency"),
         score=50,
     )
@@ -577,9 +682,9 @@ def test_fix_apply_preserves_npm_alias():
     from depdrift.cli import _apply_upgrades
 
     with tempfile.TemporaryDirectory() as d:
-        path = _write(d, "package.json", json.dumps({
-            "dependencies": {"react-alias": "npm:react@^18"}
-        }))
+        path = _write(
+            d, "package.json", json.dumps({"dependencies": {"react-alias": "npm:react@^18"}})
+        )
         changed = _apply_upgrades(
             Path(d),
             [("npm", "react", "npm:react@^18", "18.3.1", 50, [])],
@@ -599,7 +704,8 @@ def test_fix_apply_preserves_requirements_extras_markers_and_comments():
 
     with tempfile.TemporaryDirectory() as d:
         path = _write(
-            d, "requirements.txt",
+            d,
+            "requirements.txt",
             "Demo_Pkg[extra]>=1.0; python_version < '3.12' # keep this\n",
         )
         original = Path(path).read_text(encoding="utf-8")
@@ -610,7 +716,7 @@ def test_fix_apply_preserves_requirements_extras_markers_and_comments():
         )
         assert changed == 1
         assert Path(path).read_text(encoding="utf-8") == (
-            "Demo_Pkg[extra]==2.0.0; python_version < \"3.12\" # keep this\n"
+            'Demo_Pkg[extra]==2.0.0; python_version < "3.12" # keep this\n'
         )
         assert Path(path + ".bak").read_text(encoding="utf-8") == original
 
@@ -678,9 +784,7 @@ def test_fix_apply_keeps_hashed_requirements_unchanged(tmp_path):
     _write(str(tmp_path), "requirements.txt", original)
     suggestions = [("pypi", "demo", "==1.0.0", "2.0.0", 40, [])]
     output = io.StringIO()
-    changed = _apply_upgrades(
-        tmp_path, suggestions, Console(file=output, force_terminal=False)
-    )
+    changed = _apply_upgrades(tmp_path, suggestions, Console(file=output, force_terminal=False))
     assert changed == 0
     assert (tmp_path / "requirements.txt").read_text(encoding="utf-8") == original
     assert "refreshed hashes are required" in output.getvalue()
@@ -704,7 +808,10 @@ def test_fix_uses_highest_security_fix_and_skips_yanked_latest(monkeypatch, tmp_
         HealthReport(
             dependency=Dependency("safe-name-b", "1.0.0", "npm", "package.json"),
             registry=RegistryInfo(
-                "safe-name-b", "npm", latest_version="1.1.0", found=True,
+                "safe-name-b",
+                "npm",
+                latest_version="1.1.0",
+                found=True,
                 yanked_versions={"1.1.0": True},
             ),
             score=50,
@@ -732,10 +839,14 @@ def test_cargo_total_downloads_are_not_treated_as_weekly(monkeypatch):
                 return {"users": []}
             return {
                 "crate": {"max_version": "1.0.0", "downloads": 500000},
-                "versions": [{
-                    "num": "1.0.0", "created_at": "2024-01-01T00:00:00Z",
-                    "license": "MIT", "yanked": False,
-                }],
+                "versions": [
+                    {
+                        "num": "1.0.0",
+                        "created_at": "2024-01-01T00:00:00Z",
+                        "license": "MIT",
+                        "yanked": False,
+                    }
+                ],
             }
 
     def fake_get(url, **kwargs):
@@ -889,7 +1000,10 @@ def test_scan_uses_installed_npm_version_scripts(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     reg = RegistryInfo(
-        "pkg", "npm", latest_version="2.0.0", found=True,
+        "pkg",
+        "npm",
+        latest_version="2.0.0",
+        found=True,
         install_scripts=["postinstall: curl x | sh"],
         install_scripts_by_version={"2.0.0": ["postinstall: curl x | sh"]},
     )
@@ -913,14 +1027,20 @@ def test_osv_cvss_vector_is_scored(monkeypatch):
         ok = True
 
         def json(self):
-            return {"vulns": [{
-                "id": "GHSA-test",
-                "severity": [{
-                    "type": "CVSS_V3",
-                    "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
-                }],
-                "affected": [{"package": {"name": "pkg"}}],
-            }]}
+            return {
+                "vulns": [
+                    {
+                        "id": "GHSA-test",
+                        "severity": [
+                            {
+                                "type": "CVSS_V3",
+                                "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                            }
+                        ],
+                        "affected": [{"package": {"name": "pkg"}}],
+                    }
+                ]
+            }
 
     monkeypatch.setattr("depdrift.registries.osv.requests.post", lambda *args, **kwargs: Response())
     cves = fetch_cves("pkg", "npm", "1.0.0", use_cache=False)
@@ -934,20 +1054,29 @@ def test_osv_fixed_version_matches_the_current_affected_range(monkeypatch):
         ok = True
 
         def json(self):
-            return {"vulns": [{
-                "id": "GHSA-ranges",
-                "severity": [{"type": "CVSS_V3", "score": "9.8"}],
-                "affected": [{
-                    "package": {"name": "pkg", "ecosystem": "npm"},
-                    "ranges": [{
-                        "type": "SEMVER",
-                        "events": [{"introduced": "1.0.0"}, {"fixed": "1.5.0"}],
-                    }, {
-                        "type": "SEMVER",
-                        "events": [{"introduced": "2.0.0"}, {"fixed": "2.5.0"}],
-                    }],
-                }],
-            }]}
+            return {
+                "vulns": [
+                    {
+                        "id": "GHSA-ranges",
+                        "severity": [{"type": "CVSS_V3", "score": "9.8"}],
+                        "affected": [
+                            {
+                                "package": {"name": "pkg", "ecosystem": "npm"},
+                                "ranges": [
+                                    {
+                                        "type": "SEMVER",
+                                        "events": [{"introduced": "1.0.0"}, {"fixed": "1.5.0"}],
+                                    },
+                                    {
+                                        "type": "SEMVER",
+                                        "events": [{"introduced": "2.0.0"}, {"fixed": "2.5.0"}],
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
 
     monkeypatch.setattr("depdrift.registries.osv.requests.post", lambda *args, **kwargs: Response())
     cves = fetch_cves("pkg", "npm", "2.2.0", use_cache=False)
@@ -961,13 +1090,19 @@ def test_osv_ignores_affected_packages_from_other_ecosystems(monkeypatch):
         ok = True
 
         def json(self):
-            return {"vulns": [{
-                "id": "GHSA-other-ecosystem",
-                "affected": [{
-                    "package": {"name": "pkg", "ecosystem": "PyPI"},
-                    "ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.0.0"}]}],
-                }],
-            }]}
+            return {
+                "vulns": [
+                    {
+                        "id": "GHSA-other-ecosystem",
+                        "affected": [
+                            {
+                                "package": {"name": "pkg", "ecosystem": "PyPI"},
+                                "ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.0.0"}]}],
+                            }
+                        ],
+                    }
+                ]
+            }
 
     monkeypatch.setattr("depdrift.registries.osv.requests.post", lambda *args, **kwargs: Response())
     assert fetch_cves("pkg", "npm", "1.0.0", use_cache=False) == []
@@ -1004,13 +1139,19 @@ def test_osv_matches_normalized_pypi_project_names(monkeypatch):
         ok = True
 
         def json(self):
-            return {"vulns": [{
-                "id": "GHSA-pypi-normalization",
-                "affected": [{
-                    "package": {"name": "my-package-name", "ecosystem": "PyPI"},
-                    "ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.0"}]}],
-                }],
-            }]}
+            return {
+                "vulns": [
+                    {
+                        "id": "GHSA-pypi-normalization",
+                        "affected": [
+                            {
+                                "package": {"name": "my-package-name", "ecosystem": "PyPI"},
+                                "ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.0"}]}],
+                            }
+                        ],
+                    }
+                ]
+            }
 
     monkeypatch.setattr(
         "depdrift.registries.osv.requests.post",
@@ -1028,8 +1169,7 @@ def test_go_sum_is_not_scanned_as_the_resolved_dependency_graph(tmp_path):
         encoding="utf-8",
     )
     (tmp_path / "go.sum").write_text(
-        "example.com/current v1.2.0 h1:current\n"
-        "example.com/old v0.9.0 h1:stale\n",
+        "example.com/current v1.2.0 h1:current\nexample.com/old v0.9.0 h1:stale\n",
         encoding="utf-8",
     )
     manifests = _collect_manifests(tmp_path)
@@ -1040,9 +1180,9 @@ def test_go_sum_is_not_scanned_as_the_resolved_dependency_graph(tmp_path):
 def test_npm_private_registry_is_not_queried_as_public(monkeypatch, tmp_path):
     from depdrift.cli import _scan
 
-    (tmp_path / "package.json").write_text(json.dumps({
-        "dependencies": {"private-pkg": "1.0.0"}
-    }), encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"private-pkg": "1.0.0"}}), encoding="utf-8"
+    )
     (tmp_path / ".npmrc").write_text(
         "registry=https://packages.example.test/npm/\n",
         encoding="utf-8",
@@ -1069,12 +1209,17 @@ def test_npm_registry_requires_canonical_secure_endpoint():
 def test_npmrc_scoped_registry_only_marks_matching_scope(monkeypatch, tmp_path):
     from depdrift.cli import _scan
 
-    (tmp_path / "package.json").write_text(json.dumps({
-        "dependencies": {
-            "@private/pkg": "1.0.0",
-            "public-pkg": "1.0.0",
-        }
-    }), encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "dependencies": {
+                    "@private/pkg": "1.0.0",
+                    "public-pkg": "1.0.0",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     (tmp_path / ".npmrc").write_text(
         "@private:registry=https://packages.example.test/npm/\n",
         encoding="utf-8",
@@ -1152,8 +1297,11 @@ def test_registry_discards_cache_entries_with_invalid_score_data(monkeypatch):
 
         def fetch(self, name):
             return RegistryInfo(
-                name=name, ecosystem=self.ecosystem, found=True,
-                weekly_downloads=120, downloads_known=True,
+                name=name,
+                ecosystem=self.ecosystem,
+                found=True,
+                weekly_downloads=120,
+                downloads_known=True,
             )
 
     monkeypatch.setattr(

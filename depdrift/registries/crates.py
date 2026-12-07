@@ -24,7 +24,9 @@ class CratesRegistry(BaseRegistry):
             return info
         qname = quote(name, safe="")
         try:
-            r = requests.get(f"{CRATES_API}/{qname}", timeout=15, headers={"User-Agent": "depdrift"})
+            r = requests.get(
+                f"{CRATES_API}/{qname}", timeout=15, headers={"User-Agent": "depdrift"}
+            )
             if r.status_code == 404:
                 info.found = False
                 info.error = "not found in crates.io"
@@ -50,7 +52,8 @@ class CratesRegistry(BaseRegistry):
         versions = data.get("versions", [])
         info.yanked_versions = {
             version["num"]: bool(version.get("yanked"))
-            for version in versions if version.get("num")
+            for version in versions
+            if version.get("num")
         }
         if versions:
             latest = next(
@@ -63,10 +66,14 @@ class CratesRegistry(BaseRegistry):
 
         # maintainers
         try:
-            mr = requests.get(f"{CRATES_API}/{qname}/owners", timeout=15, headers={"User-Agent": "depdrift"})
+            mr = requests.get(
+                f"{CRATES_API}/{qname}/owners", timeout=15, headers={"User-Agent": "depdrift"}
+            )
             if mr.ok:
                 owners = mr.json().get("users", [])
-                info.maintainers = [Maintainer(o.get("name") or o.get("login", ""), None) for o in owners]
+                info.maintainers = [
+                    Maintainer(o.get("name") or o.get("login", ""), None) for o in owners
+                ]
             else:
                 info.maintainers_known = False
         except Exception:  # noqa: BLE001

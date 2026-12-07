@@ -27,7 +27,12 @@ class NpmParser(BaseParser):
         if not isinstance(data, dict):
             raise TypeError(f"cannot parse {p}: expected a JSON object")
         deps: List[Dependency] = []
-        for group in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+        for group in (
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ):
             for name, ver in (data.get(group) or {}).items():
                 version = str(ver)
                 local = version.startswith(("workspace:", "file:", "link:"))
@@ -42,14 +47,16 @@ class NpmParser(BaseParser):
                         name = f"{scope}/{package.split('@', 1)[0]}"
                     else:
                         name = version[4:].split("@", 1)[0]
-                deps.append(Dependency(
-                    name=name,
-                    version=version,
-                    ecosystem="npm",
-                    manifest=str(p),
-                    direct=True,
-                    group=group,
-                    local=local,
-                    source=source,
-                ))
+                deps.append(
+                    Dependency(
+                        name=name,
+                        version=version,
+                        ecosystem="npm",
+                        manifest=str(p),
+                        direct=True,
+                        group=group,
+                        local=local,
+                        source=source,
+                    )
+                )
         return deps

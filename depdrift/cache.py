@@ -45,7 +45,9 @@ def set(ecosystem: str, name: str, value: Any) -> None:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         p = CACHE_DIR / _key(ecosystem, name)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"_ts": time.time(), "value": value}, default=str), encoding="utf-8")
+        tmp.write_text(
+            json.dumps({"_ts": time.time(), "value": value}, default=str), encoding="utf-8"
+        )
         tmp.replace(p)
     except OSError:
         pass

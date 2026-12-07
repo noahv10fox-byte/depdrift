@@ -6,9 +6,7 @@ import re
 
 from .models import Dependency
 
-_SEMVER = re.compile(
-    r"v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
-)
+_SEMVER = re.compile(r"v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 
 
 def known_package_version(dep: Dependency) -> str | None:
@@ -49,7 +47,9 @@ def known_package_version(dep: Dependency) -> str | None:
             return None
         return specifiers[0].version
     elif dep.ecosystem == "cargo":
-        match = re.fullmatch(r"=\s*(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)", version)
+        match = re.fullmatch(
+            r"=\s*(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)", version
+        )
         if match:
             return match.group(1)
     return None

@@ -1,0 +1,423 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/noahv10fox-byte/depdrift/docs/lotl.schema.json",
+  "title": "DepDrift LotL telemetry report",
+  "description": "Machine-readable report produced by `depdrift lotl -f json`. Advisory only: findings are hypotheses for investigation, not verdicts.",
+  "type": "object",
+  "required": [
+    "tool",
+    "schema_version",
+    "generated_at",
+    "baseline_learned",
+    "events_total",
+    "summary",
+    "findings"
+  ],
+  "properties": {
+    "tool": {
+      "const": "depdrift lotl"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "baseline_window_days": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "baseline_learned": {
+      "type": "boolean"
+    },
+    "events_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "events_mapped": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "events_scanned": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "suppressed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "duplicates": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "filters": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "binaries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "field_coverage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "high",
+        "medium",
+        "low",
+        "info",
+        "total"
+      ],
+      "properties": {
+        "high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "medium": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "low": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "info": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mapped": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "techniques": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^T[0-9]"
+          },
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "chains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "host",
+          "account",
+          "download_binary",
+          "execute_binary",
+          "gap_seconds"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "download_at": {
+            "type": "string"
+          },
+          "execute_at": {
+            "type": "string"
+          },
+          "download_binary": {
+            "type": "string"
+          },
+          "execute_binary": {
+            "type": "string"
+          },
+          "gap_seconds": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "by_host": {
+      "type": "array"
+    },
+    "by_account": {
+      "type": "array"
+    },
+    "by_binary": {
+      "type": "array"
+    },
+    "by_technique": {
+      "type": "array"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "timestamp",
+          "host",
+          "account",
+          "binary",
+          "score",
+          "severity",
+          "signals"
+        ],
+        "properties": {
+          "timestamp": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "binary": {
+            "type": "string"
+          },
+          "binary_role": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "command_line": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "techniques": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hypothesis": {
+            "type": "string"
+          },
+          "decoded_preview": {
+            "type": "string"
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "label",
+                "severity",
+                "detail"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "info",
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "hypothesis": {
+                  "type": "string"
+                },
+                "technique": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "baseline_generated_at": {
+      "type": "string"
+    },
+    "baseline_drift": {
+      "type": "object",
+      "properties": {
+        "counts": {
+          "type": "object",
+          "properties": {
+            "appeared": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "disappeared": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "new_parents": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "appeared": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "host",
+              "account",
+              "binary",
+              "count"
+            ],
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "account": {
+                "type": "string"
+              },
+              "binary": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "disappeared": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "host",
+              "account",
+              "binary",
+              "count"
+            ],
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "account": {
+                "type": "string"
+              },
+              "binary": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "new_parents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "host",
+              "account",
+              "binary",
+              "parent",
+              "count"
+            ],
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "account": {
+                "type": "string"
+              },
+              "binary": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

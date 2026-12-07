@@ -20,7 +20,11 @@ class PipParser(BaseParser):
     @classmethod
     def matches(cls, path: str) -> bool:
         base = os.path.basename(path).lower()
-        return base == "requirements.txt" or base.startswith(("requirements-",)) and base.endswith(".txt")
+        return (
+            base == "requirements.txt"
+            or base.startswith(("requirements-",))
+            and base.endswith(".txt")
+        )
 
     def parse(self, path: str, project_root: Path | None = None) -> List[Dependency]:
         seen = set()
@@ -32,9 +36,7 @@ class PipParser(BaseParser):
             except (OSError, RuntimeError) as exc:
                 raise ValueError(f"cannot resolve requirements include {p}: {exc}") from exc
             if not p.is_relative_to(include_root):
-                raise ValueError(
-                    f"requirements include escapes project root {include_root}: {p}"
-                )
+                raise ValueError(f"requirements include escapes project root {include_root}: {p}")
             if p in seen:
                 return []
             seen.add(p)
@@ -68,7 +70,12 @@ class PipParser(BaseParser):
                 if " #" in line:
                     line = line.split(" #", 1)[0].strip()
                 include = re.match(r"^(?:-r|--requirement)(?:\s+|=)(.+)$", line)
-                if include is None and line.startswith("-r") and len(line) > 2 and line[2] not in " =\t":
+                if (
+                    include is None
+                    and line.startswith("-r")
+                    and len(line) > 2
+                    and line[2] not in " =\t"
+                ):
                     include_path = line[2:]
                 else:
                     include_path = include.group(1).strip().strip("\"'") if include else None
@@ -89,9 +96,7 @@ class PipParser(BaseParser):
                 try:
                     requirement = Requirement(line)
                 except InvalidRequirement as exc:
-                    raise ValueError(
-                        f"invalid requirement in {p}:{line_number}: {exc}"
-                    ) from exc
+                    raise ValueError(f"invalid requirement in {p}:{line_number}: {exc}") from exc
                 local = False
                 source = None
                 if requirement.url:
@@ -101,16 +106,19 @@ class PipParser(BaseParser):
                     version = "*"
                 else:
                     version = str(requirement.specifier) or "*"
-                deps.append(Dependency(
-                    name=requirement.name,
-                    version=version,
-                    ecosystem="pypi",
-                    manifest=str(p),
-                    direct=True,
-                    group="dependencies",
-                    local=local,
-                    source=source or ("custom-registry" if custom_source and not local else None),
-                ))
+                deps.append(
+                    Dependency(
+                        name=requirement.name,
+                        version=version,
+                        ecosystem="pypi",
+                        manifest=str(p),
+                        direct=True,
+                        group="dependencies",
+                        local=local,
+                        source=source
+                        or ("custom-registry" if custom_source and not local else None),
+                    )
+                )
             return deps
 
         return parse_file(Path(path))

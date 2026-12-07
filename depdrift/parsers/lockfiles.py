@@ -37,7 +37,8 @@ def _npm_package_source(metadata: dict) -> tuple[str | None, bool]:
             is_public = (
                 parsed.scheme == "https"
                 and parsed.hostname is not None
-                and parsed.hostname.lower() in {
+                and parsed.hostname.lower()
+                in {
                     "registry.npmjs.org",
                     "registry.yarnpkg.com",
                 }
@@ -69,7 +70,12 @@ class PackageLockParser(BaseParser):
         packages = data.get("packages") or {}
         root_meta = packages.get("", {})
         direct_names = set()
-        for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+        for group in (
+            "dependencies",
+            "devDependencies",
+            "optionalDependencies",
+            "peerDependencies",
+        ):
             direct_names.update((root_meta.get(group) or {}).keys())
         for pkg_path, meta in packages.items():
             if not pkg_path or pkg_path == "":
@@ -85,31 +91,46 @@ class PackageLockParser(BaseParser):
             parent = None
             if not is_direct:
                 parent = pkg_path.rsplit("/node_modules/", 1)[0].split("node_modules/")[-1]
-            deps.append(Dependency(
-                name=name,
-                version=version,
-                ecosystem="npm",
-                manifest=str(p),
-                direct=is_direct,
-                group="devDependencies" if meta.get("dev") else "dependencies",
-                resolved_version=version,
-                transitive=not is_direct,
-                required_by=[parent] if parent else [],
-                local=local,
-                source=source,
-            ))
+            deps.append(
+                Dependency(
+                    name=name,
+                    version=version,
+                    ecosystem="npm",
+                    manifest=str(p),
+                    direct=is_direct,
+                    group="devDependencies" if meta.get("dev") else "dependencies",
+                    resolved_version=version,
+                    transitive=not is_direct,
+                    required_by=[parent] if parent else [],
+                    local=local,
+                    source=source,
+                )
+            )
         # fallback lockfileVersion 1: dependencies tree
         if not packages:
+
             def walk(tree, parent=None):
                 for name, meta in (tree or {}).items():
                     ver = meta.get("version", "*")
                     source, local = _npm_package_source(meta)
                     rb = [parent] if parent else []
-                    deps.append(Dependency(
-                        name, ver, "npm", str(p), parent is None, "dependencies",
-                        ver, parent is not None, rb, local, source,
-                    ))
+                    deps.append(
+                        Dependency(
+                            name,
+                            ver,
+                            "npm",
+                            str(p),
+                            parent is None,
+                            "dependencies",
+                            ver,
+                            parent is not None,
+                            rb,
+                            local,
+                            source,
+                        )
+                    )
                     walk(meta.get("dependencies") or {}, name)
+
             walk(data.get("dependencies") or {}, None)
         # Keep distinct installed versions while merging provenance for duplicates.
         seen = {}
@@ -178,24 +199,26 @@ class PoetryLockParser(BaseParser):
                     source = "custom-registry"
             elif package_source is not None:
                 source = "custom-registry"
-            deps.append(Dependency(
-                name=name,
-                version=ver,
-                ecosystem="pypi",
-                manifest=str(p),
-                direct=False,
-                group="dependencies",
-                resolved_version=ver,
-                transitive=True,
-                local=local,
-                source=source,
-            ))
+            deps.append(
+                Dependency(
+                    name=name,
+                    version=ver,
+                    ecosystem="pypi",
+                    manifest=str(p),
+                    direct=False,
+                    group="dependencies",
+                    resolved_version=ver,
+                    transitive=True,
+                    local=local,
+                    source=source,
+                )
+            )
         by_name = {}
         for dep in deps:
             by_name.setdefault(canonicalize_name(dep.name), []).append(dep)
         for pkg in data.get("package", []) or []:
             parent = pkg.get("name")
-            for child in (pkg.get("dependencies") or {}):
+            for child in pkg.get("dependencies") or {}:
                 for dep in by_name.get(canonicalize_name(child), []):
                     if parent not in dep.required_by:
                         dep.required_by.append(parent)
@@ -267,18 +290,20 @@ class CargoLockParser(BaseParser):
                 source = None
             else:
                 source = "custom-registry"
-            deps.append(Dependency(
-                name=name,
-                version=ver,
-                ecosystem="cargo",
-                manifest=str(p),
-                direct=False,
-                group="dependencies",
-                resolved_version=ver,
-                transitive=True,
-                local=local,
-                source=source,
-            ))
+            deps.append(
+                Dependency(
+                    name=name,
+                    version=ver,
+                    ecosystem="cargo",
+                    manifest=str(p),
+                    direct=False,
+                    group="dependencies",
+                    resolved_version=ver,
+                    transitive=True,
+                    local=local,
+                    source=source,
+                )
+            )
         return deps
 
 
@@ -309,16 +334,18 @@ class GoSumParser(BaseParser):
             if key in seen:
                 continue
             seen.add(key)
-            deps.append(Dependency(
-                name=mod,
-                version=ver,
-                ecosystem="go",
-                manifest=str(p),
-                direct=False,
-                group="dependencies",
-                resolved_version=ver,
-                transitive=True,
-            ))
+            deps.append(
+                Dependency(
+                    name=mod,
+                    version=ver,
+                    ecosystem="go",
+                    manifest=str(p),
+                    direct=False,
+                    group="dependencies",
+                    resolved_version=ver,
+                    transitive=True,
+                )
+            )
         return deps
 
 

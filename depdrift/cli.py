@@ -52,9 +52,17 @@ def _render_banner(text: str) -> str:
     return "\n".join(rows)
 
 
-def _print_banner() -> None:
-    console.print(_render_banner("CIBERESPAI"), style="bold cyan")
-    console.print("  ; dev by 15 yrs old student", style="dim italic")
+def _print_banner(err: bool = False) -> None:
+    target = Console(stderr=True) if err else console
+    target.print(_render_banner("CIBERESPAI"), style="bold cyan")
+    target.print("  ; dev by 15 yrs old student", style="dim italic")
+
+
+def _status(message: str) -> None:
+    """Print a non-data message to stderr so stdout stays machine-readable."""
+    from rich.console import Console as _Console
+
+    _Console(stderr=True).print(message)
 
 
 def _dependency_key(ecosystem: str, name: str) -> tuple[str, str]:
@@ -100,10 +108,20 @@ def _collect_manifests(root: Path, include_lockfiles: bool = True) -> List[Path]
     parsers = ALL_PARSERS if include_lockfiles else PARSERS
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [
-            d for d in dirnames
-            if d not in {
-                ".git", "node_modules", ".venv", "venv", "dist", "build",
-                "target", "vendor", "__pycache__", ".tox",
+            d
+            for d in dirnames
+            if d
+            not in {
+                ".git",
+                "node_modules",
+                ".venv",
+                "venv",
+                "dist",
+                "build",
+                "target",
+                "vendor",
+                "__pycache__",
+                ".tox",
             }
         ]
         for fn in filenames:
@@ -132,9 +150,7 @@ def _parse_all(manifests: List[Path], project_root: Path | None = None) -> List[
                 except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
                     raise click.ClickException(f"Could not parse {m}: {exc}") from exc
                 break
-    lock_names = {
-        "package-lock.json", "npm-shrinkwrap.json", "poetry.lock", "cargo.lock"
-    }
+    lock_names = {"package-lock.json", "npm-shrinkwrap.json", "poetry.lock", "cargo.lock"}
     locked = [d for d in deps if Path(d.manifest).name.lower() in lock_names]
     declarations = [d for d in deps if Path(d.manifest).name.lower() not in lock_names]
     locked_names = {_dependency_key(d.ecosystem, d.name) for d in locked}
@@ -158,8 +174,7 @@ def _parse_all(manifests: List[Path], project_root: Path | None = None) -> List[
     # A lockfile is authoritative for versions; retain declaration-only packages
     # when the lockfile does not contain them.
     deps = locked + [
-        d for d in declarations
-        if _dependency_key(d.ecosystem, d.name) not in locked_names
+        d for d in declarations if _dependency_key(d.ecosystem, d.name) not in locked_names
     ]
     unique = {}
     for dep in deps:
@@ -218,11 +233,13 @@ def _apply_npm_registry_sources(root: Path, deps: List[Dependency]) -> None:
                 if key == "registry":
                     default_custom = not _is_public_npm_registry(value)
                 elif key.startswith("@") and key.endswith(":registry"):
-                    scope = key[:-len(":registry")].lower()
+                    scope = key[: -len(":registry")].lower()
                     scoped_custom[scope] = not _is_public_npm_registry(value)
 
         package_scope = dep.name.split("/", 1)[0].lower() if dep.name.startswith("@") else None
-        custom = scoped_custom.get(package_scope, default_custom) if package_scope else default_custom
+        custom = (
+            scoped_custom.get(package_scope, default_custom) if package_scope else default_custom
+        )
         if custom:
             dep.source = "custom-registry"
 
@@ -233,7 +250,8 @@ def _is_public_npm_registry(url: str) -> bool:
         return (
             parsed.scheme.lower() == "https"
             and parsed.hostname is not None
-            and parsed.hostname.lower() in {
+            and parsed.hostname.lower()
+            in {
                 "registry.npmjs.org",
                 "registry.yarnpkg.com",
             }
@@ -249,11 +267,13 @@ def _is_public_npm_registry(url: str) -> bool:
 def _validate_config(cfg: dict) -> None:
     list_keys = ("allowlist", "allow_licenses", "deny_licenses", "ecosystems")
     for key in list_keys:
-        if key in cfg and (not isinstance(cfg[key], list) or
-                           any(not isinstance(value, str) for value in cfg[key])):
+        if key in cfg and (
+            not isinstance(cfg[key], list) or any(not isinstance(value, str) for value in cfg[key])
+        ):
             raise ValueError(f"configuration field '{key}' must be a list of strings")
     if "min_score" in cfg and (
-        not isinstance(cfg["min_score"], int) or isinstance(cfg["min_score"], bool)
+        not isinstance(cfg["min_score"], int)
+        or isinstance(cfg["min_score"], bool)
         or not 0 <= cfg["min_score"] <= 100
     ):
         raise ValueError("configuration field 'min_score' must be an integer from 0 to 100")
@@ -262,12 +282,14 @@ def _validate_config(cfg: dict) -> None:
     ):
         raise ValueError("configuration field 'ecosystems' contains an unsupported ecosystem")
     if "rules" in cfg and (
-        not isinstance(cfg["rules"], list) or any(not isinstance(rule, dict) for rule in cfg["rules"])
+        not isinstance(cfg["rules"], list)
+        or any(not isinstance(rule, dict) for rule in cfg["rules"])
     ):
         raise ValueError("configuration field 'rules' must be a list of objects")
     for index, rule in enumerate(cfg.get("rules", [])):
         if "max_score" in rule and (
-            not isinstance(rule["max_score"], int) or isinstance(rule["max_score"], bool)
+            not isinstance(rule["max_score"], int)
+            or isinstance(rule["max_score"], bool)
             or not 0 <= rule["max_score"] <= 100
         ):
             raise ValueError(f"rules[{index}].max_score must be an integer from 0 to 100")
@@ -292,8 +314,14 @@ def _load_config(root: Path) -> dict:
         raise click.ClickException(str(exc)) from exc
 
 
-def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
-           include_lockfiles: bool = True) -> List[HealthReport]:
+def _scan(
+    root: Path,
+    no_network: bool,
+    use_cache: bool,
+    ecosystem_filter,
+    cfg,
+    include_lockfiles: bool = True,
+) -> List[HealthReport]:
     manifests = _collect_manifests(root, include_lockfiles=include_lockfiles)
     if not manifests:
         return []
@@ -307,13 +335,12 @@ def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
     allow_names = [str(name) for name in (cfg.get("allowlist", []) or [])]
     if allow_names:
         allow = {
-            ecosystem: {
-                _dependency_key(ecosystem, name)[1] for name in allow_names
-            }
+            ecosystem: {_dependency_key(ecosystem, name)[1] for name in allow_names}
             for ecosystem in ("npm", "pypi", "go", "cargo")
         }
         deps = [
-            dep for dep in deps
+            dep
+            for dep in deps
             if _dependency_key(dep.ecosystem, dep.name)[1] not in allow[dep.ecosystem]
         ]
 
@@ -322,11 +349,16 @@ def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
     def _process_one(d: Dependency) -> HealthReport:
         reg = None
         if d.local:
-            reg = RegistryInfo(name=d.name, ecosystem=d.ecosystem, found=None,
-                               error="local dependency")
+            reg = RegistryInfo(
+                name=d.name, ecosystem=d.ecosystem, found=None, error="local dependency"
+            )
         elif d.source:
-            reg = RegistryInfo(name=d.name, ecosystem=d.ecosystem, found=None,
-                               error="non-registry dependency source")
+            reg = RegistryInfo(
+                name=d.name,
+                ecosystem=d.ecosystem,
+                found=None,
+                error="non-registry dependency source",
+            )
         else:
             reg = make_registry(d.ecosystem).fetch_cached(
                 d.name, use_cache=use_cache, allow_network=not no_network
@@ -346,9 +378,13 @@ def _scan(root: Path, no_network: bool, use_cache: bool, ecosystem_filter, cfg,
         report.typosquat_candidate = None if d.local else typosquat_check(d.name, d.ecosystem)
         vulnerability_version = known_package_version(d)
         if vulnerability_version:
-            cves = fetch_cves(d.name, d.ecosystem, vulnerability_version,
-                              use_cache=use_cache,
-                              allow_network=not no_network)
+            cves = fetch_cves(
+                d.name,
+                d.ecosystem,
+                vulnerability_version,
+                use_cache=use_cache,
+                allow_network=not no_network,
+            )
             report.cves = cves or []
             report.cves_known = cves is not None
         else:
@@ -371,19 +407,62 @@ def main():
 
 @main.command()
 @click.argument("path", default=".", type=click.Path(exists=True))
-@click.option("-f", "--format", "fmt", type=click.Choice(["table", "json", "sarif", "sbom"]), default="table", help="Output format.")
-@click.option("-o", "--output", "out_file", type=click.Path(), default=None, help="Write output to file.")
-@click.option("--min-score", type=click.IntRange(0, 100), default=None, help="Exit with code 1 if any dependency scores below this threshold.")
-@click.option("--ecosystem", "ecosystems", multiple=True, type=click.Choice(["npm", "pypi", "go", "cargo"]), help="Filter to ecosystem(s): npm, pypi, go, cargo.")
+@click.option(
+    "-f",
+    "--format",
+    "fmt",
+    type=click.Choice(["table", "json", "sarif", "sbom"]),
+    default="table",
+    help="Output format.",
+)
+@click.option(
+    "-o", "--output", "out_file", type=click.Path(), default=None, help="Write output to file."
+)
+@click.option(
+    "--min-score",
+    type=click.IntRange(0, 100),
+    default=None,
+    help="Exit with code 1 if any dependency scores below this threshold.",
+)
+@click.option(
+    "--ecosystem",
+    "ecosystems",
+    multiple=True,
+    type=click.Choice(["npm", "pypi", "go", "cargo"]),
+    help="Filter to ecosystem(s): npm, pypi, go, cargo.",
+)
 @click.option("--no-network", is_flag=True, help="Skip registry lookups (offline mode).")
-@click.option("--top", type=click.IntRange(min=0), default=None, help="Show only the N lowest-scoring dependencies.")
+@click.option(
+    "--top",
+    type=click.IntRange(min=0),
+    default=None,
+    help="Show only the N lowest-scoring dependencies.",
+)
 @click.option("--explain", is_flag=True, help="Show score explanation per dependency.")
 @click.option("--no-cache", is_flag=True, help="Disable registry cache.")
-@click.option("--sbom-out", type=click.Path(), default=None, help="Also write a CycloneDX SBOM to this file.")
+@click.option(
+    "--sbom-out", type=click.Path(), default=None, help="Also write a CycloneDX SBOM to this file."
+)
 @click.option("--watch", is_flag=True, help="Watch manifests and re-scan on change.")
-@click.option("--config", "config_path", type=click.Path(), default=None, help="Path to config file.")
+@click.option(
+    "--config", "config_path", type=click.Path(), default=None, help="Path to config file."
+)
 @click.option("--no-lockfiles", is_flag=True, help="Skip lockfiles (scan direct manifests only).")
-def scan(path, fmt, out_file, min_score, ecosystems, no_network, top, explain, no_cache, sbom_out, watch, config_path, no_lockfiles):
+def scan(
+    path,
+    fmt,
+    out_file,
+    min_score,
+    ecosystems,
+    no_network,
+    top,
+    explain,
+    no_cache,
+    sbom_out,
+    watch,
+    config_path,
+    no_lockfiles,
+):
     """Scan a project for abandoned/suspicious dependencies."""
     root = Path(path).resolve()
     try:
@@ -414,18 +493,20 @@ def scan(path, fmt, out_file, min_score, ecosystems, no_network, top, explain, n
     status_console = Console(stderr=fmt in {"json", "sarif", "sbom"} and not out_file)
 
     def run_once():
-        reports = _scan(root, no_network, not no_cache, ecosystems, cfg,
-                        include_lockfiles=not no_lockfiles)
+        reports = _scan(
+            root, no_network, not no_cache, ecosystems, cfg, include_lockfiles=not no_lockfiles
+        )
         if min_score is not None:
             failing = [
-                r for r in reports
+                r
+                for r in reports
                 if r.score < min_score
                 and not (r.registry and r.registry.error == "local dependency")
                 and not (
-                    r.registry and r.registry.found is None
-                    and r.registry.error not in {
-                        "offline mode", "non-registry dependency source", "local dependency"
-                    }
+                    r.registry
+                    and r.registry.found is None
+                    and r.registry.error
+                    not in {"offline mode", "non-registry dependency source", "local dependency"}
                 )
             ]
         else:
@@ -471,7 +552,9 @@ def scan(path, fmt, out_file, min_score, ecosystems, no_network, top, explain, n
             status_console.print(f"[green]Wrote SBOM to {sbom_out}[/green]")
 
         if failing:
-            status_console.print(f"[red]{len(failing)} dependency(ies) below min score {min_score}.[/red]")
+            status_console.print(
+                f"[red]{len(failing)} dependency(ies) below min score {min_score}.[/red]"
+            )
             return 1
         return 0
 
@@ -611,7 +694,6 @@ def badge(path):
     console.print(f"Markdown: ![DepDrift]({url})")
 
 
-
 def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
     """Apply suggested upgrades to manifests. Returns number changed."""
     import json as _json
@@ -626,9 +708,7 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
     targets = {}
     for eco, name, _, target, _, _ in suggestions:
         targets.setdefault(_dependency_key(eco, name), set()).add(target)
-    suggested = {
-        key: next(iter(values)) for key, values in targets.items() if len(values) == 1
-    }
+    suggested = {key: next(iter(values)) for key, values in targets.items() if len(values) == 1}
     by_manifest = {}
     requirements_manifests = set()
     for m in _collect_manifests(root):
@@ -676,7 +756,12 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
                 raise click.ClickException(f"cannot update {p}: {exc}") from exc
             changed_file = False
             for name, target in items:
-                for group in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+                for group in (
+                    "dependencies",
+                    "devDependencies",
+                    "peerDependencies",
+                    "optionalDependencies",
+                ):
                     for manifest_name, spec in (data.get(group) or {}).items():
                         package_name = manifest_name
                         is_alias = isinstance(spec, str) and spec.startswith("npm:")
@@ -701,12 +786,9 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
             _write_text(p, _json.dumps(data, indent=2) + "\n")
             changed += 1
         elif (
-            (p.name.startswith("requirements") and p.name.endswith(".txt"))
-            or mpath in requirements_manifests
-        ):
-            target_map = {
-                _dependency_key("pypi", name)[1]: target for name, target in items
-            }
+            p.name.startswith("requirements") and p.name.endswith(".txt")
+        ) or mpath in requirements_manifests:
+            target_map = {_dependency_key("pypi", name)[1]: target for name, target in items}
             out_lines = []
             changed_file = False
             try:
@@ -726,8 +808,7 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
             for group in groups:
                 parts = [line.strip() for line in group]
                 stripped = " ".join(
-                    part[:-1].rstrip() if part.endswith("\\") else part
-                    for part in parts
+                    part[:-1].rstrip() if part.endswith("\\") else part for part in parts
                 ).strip()
                 if not stripped or stripped.startswith(("#", "-")):
                     out_lines.extend(group)
@@ -755,7 +836,7 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
                 if marker:
                     updated += f" #{comment}"
                 first_line = group[0]
-                indent = first_line[:len(first_line) - len(first_line.lstrip())]
+                indent = first_line[: len(first_line) - len(first_line.lstrip())]
                 out_lines.append(indent + updated)
                 changed_file = changed_file or updated != stripped
             if not changed_file:
@@ -772,7 +853,9 @@ def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
         else:
             console.print(f"[yellow]--apply not supported for {p.name}; apply manually.[/yellow]")
     if changed:
-        console.print(f"[green]Applied upgrades to {changed} manifest(s) (.bak backups created).[/green]")
+        console.print(
+            f"[green]Applied upgrades to {changed} manifest(s) (.bak backups created).[/green]"
+        )
     return changed
 
 
@@ -799,7 +882,8 @@ def fix(path, apply, no_network):
         if latest and reg.yanked_versions.get(latest) is True:
             latest = None
         fixed_versions = [
-            c.fixed_version for c in (r.cves or [])
+            c.fixed_version
+            for c in (r.cves or [])
             if isinstance(c.fixed_version, str) and c.fixed_version
         ]
         fixed = None
@@ -819,27 +903,37 @@ def fix(path, apply, no_network):
             )
             target_match = _re.match(r"^v?(\d+)\.(\d+)\.", latest)
             compatible = (
-                current_match and target_match
+                current_match
+                and target_match
                 and current_match.group(1) == target_match.group(1)
-                and (current_match.group(1) != "0"
-                     or current_match.group(2) == target_match.group(2))
+                and (
+                    current_match.group(1) != "0" or current_match.group(2) == target_match.group(2)
+                )
             )
             if compatible:
                 target = latest
-        if not target or target in {
-            r.dependency.version, r.dependency.resolved_version
-        }:
+        if not target or target in {r.dependency.version, r.dependency.resolved_version}:
             continue
         if "security" in str(target).lower():
             continue
-        suggestions.append((r.dependency.ecosystem, r.dependency.name, r.dependency.version,
-                            target, r.score, r.flags))
+        suggestions.append(
+            (
+                r.dependency.ecosystem,
+                r.dependency.name,
+                r.dependency.version,
+                target,
+                r.score,
+                r.flags,
+            )
+        )
     if not suggestions:
         console.print("[green]No upgrades suggested.[/green]")
         return
     console.print("[bold]Suggested upgrades:[/bold]")
     for ecosystem, name, ver, target, score, flags in suggestions:
-        console.print(f"  {ecosystem}/{name}: {ver} -> {target}  (score {score}, {', '.join(flags)})")
+        console.print(
+            f"  {ecosystem}/{name}: {ver} -> {target}  (score {score}, {', '.join(flags)})"
+        )
     if apply:
         _apply_upgrades(root, suggestions, console)
 
@@ -855,7 +949,9 @@ def init_hook(path, min_score):
 
         git_path = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--git-path", "hooks"],
-            check=True, capture_output=True, text=True,
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError) as exc:
         raise click.ClickException(f"cannot locate Git hooks directory: {exc}") from exc
@@ -881,7 +977,9 @@ fi
     try:
         hook.chmod(0o755)
     except OSError as exc:
-        raise click.ClickException(f"hook was written but could not be made executable: {exc}") from exc
+        raise click.ClickException(
+            f"hook was written but could not be made executable: {exc}"
+        ) from exc
     console.print(f"[green]Wrote pre-commit hook to {hook}[/green]")
 
 
@@ -890,6 +988,372 @@ def cache_clear_cmd():
     """Clear the registry cache."""
     n = cache_clear()
     console.print(f"[green]Cleared {n} cached entries.[/green]")
+
+
+@main.command("lotl")
+@click.argument("path", required=False, default=None, type=click.Path(exists=True))
+@click.option(
+    "--events",
+    "events_file",
+    type=click.Path(exists=True),
+    default=None,
+    help="Telemetry export (JSON array, JSON object with 'events', or JSON-lines).",
+)
+@click.option(
+    "--baseline-file",
+    "baseline_file",
+    type=click.Path(exists=True),
+    multiple=True,
+    help="Baseline JSON produced by 'depdrift lotl --save-baseline' (repeatable; counts merge).",
+)
+@click.option(
+    "--compare-baseline",
+    "compare_baseline",
+    type=click.Path(exists=True),
+    default=None,
+    help="Previous baseline to diff against: reports what appeared or disappeared.",
+)
+@click.option(
+    "--save-baseline",
+    "save_baseline",
+    type=click.Path(),
+    default=None,
+    help="Learn a baseline from this input and write it to the given path.",
+)
+@click.option(
+    "--window-days",
+    default=30,
+    show_default=True,
+    type=click.IntRange(1, 3650),
+    help="Lookback window used when learning a baseline.",
+)
+@click.option(
+    "--demo",
+    is_flag=True,
+    help="Run against the built-in offline sample telemetry (no input needed).",
+)
+@click.option(
+    "-f",
+    "--format",
+    "fmt",
+    default="table",
+    type=click.Choice(["table", "json", "jsonl", "csv", "sarif", "markdown", "html"]),
+    help="Output format (sarif for GitHub code scanning, markdown for PR comments).",
+)
+@click.option(
+    "-o", "--output", "out_file", type=click.Path(), default=None, help="Write output to a file."
+)
+@click.option(
+    "--min-score",
+    default=None,
+    type=click.IntRange(0, 100),
+    help="Exit with code 1 if any finding reaches this score (default: never).",
+)
+@click.option(
+    "--include-unmapped",
+    is_flag=True,
+    help="Also list events whose binary is not in the LotL catalog (informational).",
+)
+@click.option(
+    "--no-baseline",
+    is_flag=True,
+    help="Do not load a baseline; report observed context only.",
+)
+@click.option(
+    "--allow",
+    "allow_file",
+    type=click.Path(exists=True),
+    default=None,
+    help="Allowlist JSON of known-good context to suppress (see docs/lotl.md).",
+)
+@click.option(
+    "--dedupe",
+    is_flag=True,
+    help="Collapse repeated identical findings, keeping the most recent.",
+)
+@click.option(
+    "--since",
+    default=None,
+    help="Only analyze events at or after this ISO-8601 timestamp.",
+)
+@click.option(
+    "--until",
+    default=None,
+    help="Only analyze events at or before this ISO-8601 timestamp.",
+)
+@click.option(
+    "--host",
+    "hosts",
+    multiple=True,
+    help="Only analyze these hosts (repeatable, comma-separated accepted).",
+)
+@click.option(
+    "--account",
+    "accounts",
+    multiple=True,
+    help="Only analyze these accounts (repeatable, comma-separated accepted).",
+)
+@click.option(
+    "--binary",
+    "binaries",
+    multiple=True,
+    help="Only analyze these binaries (repeatable, comma-separated accepted).",
+)
+@click.option(
+    "--brief",
+    is_flag=True,
+    help="Tables and summary only: skip the per-finding detail blocks.",
+)
+@click.option(
+    "--fail-on",
+    "fail_on",
+    default=None,
+    type=click.Choice(["high", "medium", "low", "info"]),
+    help="Exit with code 1 when a finding at or above this severity is present.",
+)
+def lotl(
+    path,
+    events_file,
+    baseline_file,
+    compare_baseline,
+    save_baseline,
+    window_days,
+    demo,
+    fmt,
+    out_file,
+    min_score,
+    include_unmapped,
+    no_baseline,
+    allow_file,
+    dedupe,
+    fail_on,
+    brief,
+    since,
+    until,
+    hosts,
+    accounts,
+    binaries,
+):
+    """Map Living-off-the-Land execution telemetry and flag context that does
+    not fit the expected pattern for a host/account.
+
+    Read-only analysis of telemetry you already collect: nothing is executed,
+    downloaded or modified, and no secrets are read or printed.
+
+    \b
+    Examples:
+      depdrift lotl --demo
+      depdrift lotl --events sysmon-export.json --baseline-file baseline.json
+      depdrift lotl --events events.jsonl -f json -o lotl.json
+      depdrift lotl --events events.json --save-baseline baseline.json
+      depdrift lotl --events events.jsonl --allow allowlist.json --dedupe
+      depdrift lotl --events events.jsonl -f sarif -o lotl.sarif --fail-on high
+      depdrift lotl --events events.jsonl --host ws-042 --since 2026-12-01
+      depdrift lotl --events events.jsonl --brief
+      depdrift lotl --events today.jsonl --compare-baseline last-week.json
+    """
+    from .lotl import (
+        Baseline,
+        baseline_drift,
+        build_report,
+        demo_baseline,
+        demo_events,
+        filter_events,
+        load_allowlist,
+        load_events_from_path,
+    )
+    from .output import (
+        lotl_console_report,
+        lotl_to_csv,
+        lotl_to_html,
+        lotl_to_json,
+        lotl_to_jsonl,
+        lotl_to_markdown,
+        lotl_to_sarif,
+    )
+
+    def _read_baseline(paths):
+        """Load one or more baselines and merge their counts (never fatal)."""
+        try:
+            loaded = [
+                Baseline.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+                for path in paths
+            ]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _status(f"Cannot read baseline: {exc}")
+            sys.exit(2)
+        merged = loaded[0]
+        for extra in loaded[1:]:
+            merged.merge(extra)
+        return merged
+
+    # Keep stdout clean for machine-readable output: the banner/status goes to
+    # stderr unless the user asked for a human-readable table.
+    if fmt != "table":
+        _print_banner(err=True)
+    else:
+        _print_banner()
+
+    source = events_file or path
+    if demo:
+        if source:
+            console.print(
+                "[yellow]Ignoring positional path; --demo uses built-in sample telemetry.[/yellow]"
+            )
+        events = demo_events()
+        if no_baseline:
+            baseline = Baseline(window_days=window_days)
+        elif baseline_file:
+            baseline = _read_baseline(baseline_file)
+            _status("Using the supplied baseline instead of the built-in demo baseline.")
+        else:
+            baseline = demo_baseline()
+    elif source:
+        try:
+            events = load_events_from_path(source)
+        except (OSError, ValueError) as exc:
+            _status(f"Cannot read telemetry: {exc}")
+            sys.exit(2)
+        if not events:
+            _status("No process events found in the input.")
+            return
+        if no_baseline and not baseline_file:
+            baseline = Baseline(window_days=window_days)
+        elif baseline_file:
+            baseline = _read_baseline(baseline_file)
+            if len(baseline_file) > 1:
+                _status(f"Merged {len(baseline_file)} baseline files.")
+        else:
+            # No baseline supplied: learn one from the same input, and say so,
+            # otherwise 'rare' would be overstated.
+            baseline = Baseline(window_days=window_days).learn(events)
+            _status(
+                "No baseline file given; learned a baseline from the same input. "
+                "Rarity signals are then meaningless - prefer a separate historical baseline."
+            )
+    else:
+        console.print("[red]Provide --events/<path> or --demo.[/red]")
+        sys.exit(2)
+
+    if save_baseline:
+        baseline.learn(events, window_days=window_days)
+        Path(save_baseline).write_text(json.dumps(baseline.to_dict(), indent=2), encoding="utf-8")
+        _status(f"Baseline saved to {save_baseline}")
+
+    drift = None
+    if compare_baseline:
+        drift = baseline_drift(_read_baseline([compare_baseline]), baseline)
+        counts = drift["counts"]
+        _status(
+            "Baseline drift: "
+            f"{counts['appeared']} new, {counts['disappeared']} gone, "
+            f"{counts['new_parents']} new parent pairs."
+        )
+
+    allowlist = None
+    if allow_file:
+        try:
+            allowlist = load_allowlist(allow_file)
+        except (OSError, ValueError) as exc:
+            _status(f"Cannot read allowlist: {exc}")
+            sys.exit(2)
+        _status(f"Loaded {len(allowlist)} allowlist rule(s).")
+
+    # Filters scope the analysis only; the baseline above stays estate-wide so
+    # "rare" keeps its meaning.
+    def _split(values):
+        out = []
+        for value in values:
+            out.extend(part.strip() for part in value.split(",") if part.strip())
+        return out
+
+    hosts = _split(hosts)
+    accounts = _split(accounts)
+    binaries = _split(binaries)
+    unfiltered_total = len(events)
+    try:
+        events = filter_events(
+            events,
+            since=since,
+            until=until,
+            hosts=hosts,
+            accounts=accounts,
+            binaries=binaries,
+        )
+    except ValueError as exc:
+        _status(f"Cannot apply filter: {exc}")
+        sys.exit(2)
+    if (since or until or hosts or accounts or binaries) and not events:
+        # Keep machine consumers working: emit a valid empty report instead of
+        # no output at all.
+        _status(f"No events matched the filters (out of {unfiltered_total}).")
+
+    report = build_report(
+        events,
+        baseline,
+        include_unmapped=include_unmapped,
+        allowlist=allowlist,
+        dedupe=dedupe,
+        baseline_drift=drift,
+        filters={
+            "since": since or "",
+            "until": until or "",
+            "hosts": hosts,
+            "accounts": accounts,
+            "binaries": binaries,
+        },
+    )
+    report["events_scanned"] = unfiltered_total
+
+    if fmt == "json":
+        payload = lotl_to_json(report)
+    elif fmt == "jsonl":
+        payload = lotl_to_jsonl(report)
+    elif fmt == "csv":
+        payload = lotl_to_csv(report)
+    elif fmt == "sarif":
+        payload = lotl_to_sarif(report)
+    elif fmt == "markdown":
+        payload = lotl_to_markdown(report)
+    elif fmt == "html":
+        payload = lotl_to_html(report)
+    else:
+        payload = None
+
+    if out_file:
+        if fmt == "table":
+            with open(out_file, "w", encoding="utf-8") as fh:
+                from rich.console import Console
+
+                lotl_console_report(
+                    report,
+                    console=Console(file=fh, force_terminal=False),
+                    brief=brief,
+                )
+        else:
+            Path(out_file).write_text(payload, encoding="utf-8")
+        _status(f"Wrote {fmt} report to {out_file}")
+    elif fmt == "table":
+        lotl_console_report(report, brief=brief)
+    else:
+        print(payload)
+
+    if min_score is not None:
+        worst = max((f["score"] for f in report.get("findings") or []), default=0)
+        if worst >= min_score:
+            _status(f"{worst}/100 finding meets --min-score {min_score}.")
+            sys.exit(1)
+
+    if fail_on:
+        order = {"info": 0, "low": 1, "medium": 2, "high": 3}
+        threshold = order[fail_on]
+        worst = max(
+            (order.get(f.get("severity"), 0) for f in report.get("findings") or []),
+            default=-1,
+        )
+        if worst >= threshold:
+            _status(f"A finding at or above '{fail_on}' severity is present.")
+            sys.exit(1)
 
 
 if __name__ == "__main__":

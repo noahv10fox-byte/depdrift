@@ -43,7 +43,9 @@ class PyPIRegistry(BaseRegistry):
         info.description = meta.get("summary")
         info.homepage = meta.get("home_page") or meta.get("project_url")
         info.license = meta.get("license")
-        info.repository = (meta.get("project_urls") or {}).get("Source") or (meta.get("project_urls") or {}).get("Repository")
+        info.repository = (meta.get("project_urls") or {}).get("Source") or (
+            meta.get("project_urls") or {}
+        ).get("Repository")
 
         # PyPI's project JSON exposes author text, not verified maintainer accounts.
         info.maintainers = []
@@ -57,7 +59,9 @@ class PyPIRegistry(BaseRegistry):
         }
         ver = info.latest_version
         if ver and ver in releases and releases[ver]:
-            upload = releases[ver][0].get("upload_time_iso_8601") or releases[ver][0].get("upload_time")
+            upload = releases[ver][0].get("upload_time_iso_8601") or releases[ver][0].get(
+                "upload_time"
+            )
             try:
                 info.published_at = datetime.fromisoformat(upload.replace("Z", "+00:00"))
             except (ValueError, AttributeError):
