@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DepDrift Showcase</title>
+<style>
+  body { background:#0d1117; color:#c9d1d9; font-family:'Cascadia Code','Consolas',monospace; margin:0; padding:24px; }
+  .term { background:#010409; border:1px solid #30363d; border-radius:8px; padding:16px; max-width:900px; margin:auto; }
+  .line { margin:4px 0; white-space:pre-wrap; }
+  .prompt { color:#7ee787; }
+  .cmd { color:#e6edf3; }
+  .out { color:#8b949e; }
+  .hi { color:#58a6ff; }
+  h1 { color:#e6edf3; text-align:center; }
+</style>
+</head>
+<body>
+<h1>DepDrift Showcase</h1>
+<div class="term" id="term"></div>
+<script>
+const steps = [
+  {type:'cmd', text:'depdrift help'},
+  {type:'out', text:'DepDrift commands\n  badge  Print a shields.io badge URL\n  baseline  Save current scan as a baseline\n  cache-clear  Clear the registry cache\n  diff  Compare current scan against a baseline\n  fix  Suggest safe upgrades\n  help  List all available commands\n  init-hook  Generate a pre-commit hook\n  lotl  Map Living-off-the-Land telemetry\n  scan  Scan a project for abandoned/suspicious deps'},
+  {type:'cmd', text:'depdrift scan .'},
+  {type:'out', text:'Scanning ./ ...\n  flask  1.0  score 42 (D) - abandoned, CVE-2019-1010083\n  requests  2.20  score 71 (C) - outdated\nSummary: 2 deps, 1 critical'},
+  {type:'cmd', text:'depdrift lotl --demo'},
+  {type:'out', text:'No baseline file given; learned a baseline from the same input.\nFindings: 3 high, 2 medium\n  evil-c2.example.com  score 85 (high) - beaconing pattern'},
+  {type:'cmd', text:'depdrift lotl --events events.jsonl -f json -o lotl.json'},
+  {type:'out', text:'Wrote json report to lotl.json'},
+];
+const term = document.getElementById('term');
+let i = 0;
+function render() {
+  if (i >= steps.length) return;
+  const s = steps[i++];
+  const div = document.createElement('div');
+  div.className = 'line';
+  if (s.type === 'cmd') {
+    div.innerHTML = '<span class="prompt">$ </span><span class="cmd">' + s.text + '</span>';
+  } else {
+    div.innerHTML = '<span class="out">' + s.text.replace(/\n/g,'<br>') + '</span>';
+  }
+  term.appendChild(div);
+  term.scrollTop = term.scrollHeight;
+  setTimeout(render, 1200);
+}
+render();
+</script>
+</body>
+</html>

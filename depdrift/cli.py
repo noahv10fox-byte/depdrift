@@ -1356,5 +1356,19 @@ def lotl(
             sys.exit(1)
 
 
+@main.command("help")
+def help_cmd():
+    """List all available commands and their descriptions."""
+    console.print("[bold]DepDrift commands[/bold]")
+    console.print()
+    for name in sorted(main.commands):
+        cmd = main.commands[name]
+        help_text = (cmd.help or "").strip().splitlines()
+        summary = help_text[0] if help_text else ""
+        console.print(f"  [cyan]{name}[/cyan]  {summary}")
+    console.print()
+    console.print("Use [bold]depdrift <command> --help[/bold] for details on a command.")
+
+
 if __name__ == "__main__":
     main()
