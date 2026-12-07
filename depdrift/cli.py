@@ -399,10 +399,32 @@ def _scan(
     return apply_rules(reports, cfg)
 
 
+_BANNER = (
+    " \u2588\u2588\u2588   \u2588\u2588\u2588  \u2588\u2588\u2588   \u2588\u2588\u2588\u2588  \u2588\u2588\u2588\u2588  \u2588\u2588\u2588\u2588   \u2588\u2588\u2588  \u2588\u2588\u2588\u2588   \u2588\u2588   \u2588\u2588\u2588  \n"
+    "\u2588       \u2588   \u2588  \u2588  \u2588     \u2588  \u2588  \u2588     \u2588     \u2588  \u2588  \u2588  \u2588   \u2588   \n"
+    "\u2588       \u2588   \u2588\u2588\u2588   \u2588\u2588\u2588   \u2588\u2588\u2588    \u2588\u2588   \u2588\u2588\u2588   \u2588\u2588\u2588\u2588   \u2588   \n"
+    "\u2588       \u2588   \u2588  \u2588  \u2588     \u2588 \u2588   \u2588        \u2588  \u2588     \u2588  \u2588   \u2588   \n"
+    " \u2588\u2588\u2588   \u2588\u2588\u2588  \u2588\u2588\u2588   \u2588\u2588\u2588\u2588  \u2588  \u2588  \u2588\u2588\u2588\u2588  \u2588\u2588\u2588   \u2588     \u2588  \u2588  \u2588\u2588\u2588  \n"
+    "\n"
+    "dev by 15yrs old student.\n"
+)
+
+
+
+
 @click.group()
 @click.version_option(__version__, prog_name="depdrift")
 def main():
     """DepDrift: detect abandoned and suspicious dependencies."""
+    import sys as _sys
+    _rec = getattr(_sys.stderr, "reconfigure", None)
+    if _rec is not None:
+        try:
+            _rec(encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+    if getattr(sys.stderr, 'isatty', lambda: False)():
+        click.echo(_BANNER, err=True)
 
 
 @main.command()
