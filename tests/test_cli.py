@@ -271,7 +271,11 @@ def test_scan_empty_json_is_valid(tmp_path):
 
 def test_top_zero_does_not_skip_min_score(tmp_path):
     root = _make_project(tmp_path)
-    res = CliRunner().invoke(
+    try:
+        runner = CliRunner(mix_stderr=False)
+    except TypeError:
+        runner = CliRunner()
+    res = runner.invoke(
         main, ["scan", str(root), "--no-network", "--top", "0", "--min-score", "100", "-f", "json"]
     )
     assert res.exit_code == 1
