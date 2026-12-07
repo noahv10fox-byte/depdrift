@@ -17,7 +17,7 @@
   Switzerland
 </p>
 
-<video src="docs/showcase/showcase.webm" controls width="100%"></video>
+![DepDrift showcase](docs/showcase/showcase.gif)
 
 DepDrift scans your project's dependency manifests, queries public registries, and computes a **health score (0-100)** for every dependency. It flags abandoned packages, bus-factor-1 maintainers, typosquats, yanked releases and missing licenses — and emits SARIF for GitHub Code Scanning.
 
@@ -75,6 +75,15 @@ pip install -e .
 ```
 
 ## Usage
+
+```text
+#### ###  ###  #### ###  #### #### ###   ##  ###  
+#     #   #  # #    #  # #    #    #  # #  #  #   
+#     #   ###  ###  ###  ###  ###  ###  ####  #   
+#     #   #  # #    # #  #       # #    #  #  #   
+#### ###  ###  #### #  # #### #### #    #  # ###  
+  ; dev by 15 yrs old student
+```
 
 ```bash
 # Scan current directory
