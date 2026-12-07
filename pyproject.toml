@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-    "click>=8.1",
+    "click>=8.2",
     "requests>=2.31",
     "rich>=13.7",
     "packaging>=23.0",
