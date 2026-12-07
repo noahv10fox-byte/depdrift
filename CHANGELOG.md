@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
 - `depdrift lotl`: Living-off-the-Land telemetry mapper. Learns a per-host/account
   baseline and reports context that does not fit as advisory hypotheses.
 - LotL binary catalog (~88 entries) with role, shell flag and closest MITRE ATT&CK
-  technique mapping (47 techniques).
+  technique mapping (42 techniques).
 - Signal families: unexpected parent, outbound URL, download flags, staging paths,
   encoding/obfuscation, credential phrasing, masquerade, proxy execution,
   defense evasion, persistence, archive staging, inline interpreter code,
@@ -54,7 +54,7 @@ All notable changes to this project are documented here. The format follows
 
 - CSV export neutralises spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR).
 - URL userinfo (`user:password@host`) is redacted before it reaches any report.
-- Control characters, including C1 CSI, are stripped from telemetry text so data
+- Control characters (including the C1 CSI byte, 0x9B), are stripped from telemetry text so data
   cannot inject ANSI escapes into terminals or reports.
 - SARIF/Markdown/CSV writers escape their respective control characters.
 

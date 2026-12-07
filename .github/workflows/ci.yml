@@ -5,7 +5,7 @@ on:
   pull_request:
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.9", "3.11", "3.12"]
@@ -17,3 +17,18 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check depdrift
       - run: pytest -q
+      # Smoke the LotL mapper end to end on the shipped examples.
+      - run: depdrift lotl --demo > /dev/null
+      - run: |
+          depdrift lotl --events examples/lotl/events.jsonl \
+            --baseline-file examples/lotl/baseline.json \
+            --allow examples/lotl/allowlist.json --dedupe \
+            -f sarif -o lotl.sarif
+          test -s lotl.sarif
+      - run: |
+          depdrift lotl --events examples/lotl/sysmon-sample.xml \
+            --baseline-file examples/lotl/baseline.json --brief
+          depdrift lotl --events examples/lotl/events.jsonl \
+            --baseline-file examples/lotl/baseline.json \
+            --compare-baseline examples/lotl/baseline.json -f json -o drift.json
+          python -c "import json; d=json.load(open('drift.json')); assert 'baseline_drift' in d"

@@ -1,5 +1,5 @@
 name: "DepDrift Scan"
-description: "Scan dependency manifests for abandoned and suspicious packages"
+description: "Scan dependency manifests (and optionally LotL telemetry) for abandoned, suspicious or out-of-pattern activity"
 inputs:
   path:
     description: "Path to scan"
@@ -21,6 +21,30 @@ inputs:
     description: "Python version"
     required: false
     default: "3.11"
+  lotl-events:
+    description: "Telemetry export for 'depdrift lotl' (empty = skip LotL analysis)"
+    required: false
+    default: ""
+  lotl-baseline:
+    description: "Baseline JSON for the LotL mapper"
+    required: false
+    default: ""
+  lotl-allow:
+    description: "Allowlist JSON for the LotL mapper"
+    required: false
+    default: ""
+  lotl-format:
+    description: "LotL output format: table, json, jsonl, csv, sarif, markdown, html"
+    required: false
+    default: "markdown"
+  lotl-output:
+    description: "LotL output file"
+    required: false
+    default: "lotl.md"
+  lotl-fail-on:
+    description: "Fail the job when a LotL finding at or above this severity exists (empty = never)"
+    required: false
+    default: "high"
 runs:
   using: "composite"
   steps:
@@ -46,6 +70,29 @@ runs:
       uses: github/codeql-action/upload-sarif@v3
       with:
         sarif_file: ${{ inputs.output }}
+
+    - name: Run LotL telemetry mapper
+      if: inputs.lotl-events != ''
+      shell: bash
+      env:
+        LOTL_EVENTS: ${{ inputs.lotl-events }}
+        LOTL_BASELINE: ${{ inputs.lotl-baseline }}
+        LOTL_ALLOW: ${{ inputs.lotl-allow }}
+        LOTL_FORMAT: ${{ inputs.lotl-format }}
+        LOTL_OUTPUT: ${{ inputs.lotl-output }}
+        LOTL_FAIL_ON: ${{ inputs.lotl-fail-on }}
+      run: |
+        args=(lotl --events "$LOTL_EVENTS" -f "$LOTL_FORMAT" -o "$LOTL_OUTPUT")
+        if [ -n "$LOTL_BASELINE" ]; then args+=(--baseline-file "$LOTL_BASELINE"); fi
+        if [ -n "$LOTL_ALLOW" ]; then args+=(--allow "$LOTL_ALLOW"); fi
+        if [ -n "$LOTL_FAIL_ON" ]; then args+=(--fail-on "$LOTL_FAIL_ON"); fi
+        depdrift "${args[@]}"
+
+    - name: Upload LotL SARIF
+      if: inputs.lotl-events != '' && inputs.lotl-format == 'sarif'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.lotl-output }}
 branding:
   icon: "shield"
   color: "green"
