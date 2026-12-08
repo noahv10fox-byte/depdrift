@@ -1588,6 +1588,42 @@ def test_redact_command_line_handles_quoted_and_colon_separated_values():
     assert "PASSWORD=<redacted>" in line
 
 
+def test_redact_command_line_covers_authorization_headers():
+    from depdrift.lotl import redact_command_line
+
+    header = redact_command_line('curl -H "Authorization: Bearer abc123def" https://x.test')
+    assert "abc123def" not in header
+    assert "Authorization:" in header
+
+    basic = redact_command_line(
+        "curl -H 'proxy-authorization: Basic dXNlcjpwYXNz' https://x.test"
+    )
+    assert "dXNlcjpwYXNz" not in basic
+
+    assert "abc123def" not in redact_command_line(
+        "cmd /c set HTTP_AUTHORIZATION=Bearer abc123def"
+    )
+    assert "abc123def" not in redact_command_line(
+        "powershell.exe --authorization=Bearer abc123def"
+    )
+
+    ordinary = r'msiexec /q /i x.msi TRANSFORMS="\\\\srv\\share\\t.mst"'
+    assert redact_command_line(ordinary) == ordinary
+
+
+def test_redact_command_line_covers_json_payload_secrets():
+    from depdrift.lotl import redact_command_line
+
+    escaped = redact_command_line(
+        r'curl -d "{\"password\":\"hunter two\"}" https://x.test'
+    )
+    assert "hunter two" not in escaped
+    assert "password" in escaped
+
+    plain = redact_command_line('curl -d \'{"api-key":"abc 123"}\' https://x.test')
+    assert "abc 123" not in plain
+
+
 def test_quoted_credentials_are_redacted_in_reports():
     event = _event(
         image=PS,

@@ -881,6 +881,23 @@ _SECRET_FLAG_SEP_RE = re.compile(
 _SECRET_ENV_RE = re.compile(
     rf"(?i)(?P<name>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*)=(?P<value>{_SECRET_ENV_VALUE})"
 )
+# Authorization headers carry the credential as a scheme plus token, so the
+# flag/env patterns above would redact only the scheme word (``Bearer``) and
+# leave the token behind. This consumes the whole value instead.
+_AUTH_SCHEME = r"(?:bearer|basic|digest|negotiate)"
+_AUTH_HEADER_RE = re.compile(
+    rf"(?i)(?P<name>(?<![A-Za-z0-9])(?:proxy[-_]?)?authorization)"
+    rf"(?P<sep>\s*[:=]\s*)"
+    rf"(?P<value>\"[^\"]*\"?|'[^']*'?|{_AUTH_SCHEME}\s+[^\s\"']+|[^\s\"']+)"
+)
+
+
+# Secrets also travel inside request payloads (``curl -d '{"password":"x"}'``),
+# where the key/value separator is a colon and the quotes may be escaped.
+_JSON_SECRET_RE = re.compile(
+    rf"(?i)(?P<key>\\?[\"']{_SECRET_NAME}\\?[\"'])\s*:\s*"
+    rf"(?P<value>\\?\"(?:[^\"\\\\]|\\\\.)*\\?\"|'[^']*'|[^\s,}}\)&\"']+)"
+)
 
 
 def redact_command_line(text: str) -> str:
@@ -891,11 +908,16 @@ def redact_command_line(text: str) -> str:
     or environment assignments (``API_KEY=x``). Only those values are replaced;
     flags, paths and the rest of the command shape stay visible because
     analysts need them. Quoted values are swallowed whole, so a secret with
-    spaces (``--password="hunter two"``) is redacted too.
+    spaces (``--password="hunter two"``) is redacted too, as is a whole
+    ``Authorization: Bearer <token>`` value and a JSON-style payload entry
+    (``"password": "hunter two"``).
     """
     if not text:
         return ""
     redacted = URL_RE.sub(lambda m: mask_url(m.group(0)), text)
+    redacted = _AUTH_HEADER_RE.sub(
+        lambda m: f"{m.group('name')}{m.group('sep')}<redacted>", redacted
+    )
     redacted = _SECRET_FLAG_EQ_RE.sub(
         lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
     )
@@ -903,6 +925,9 @@ def redact_command_line(text: str) -> str:
         lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
     )
     redacted = _SECRET_ENV_RE.sub(lambda m: f"{m.group('name')}=<redacted>", redacted)
+    redacted = _JSON_SECRET_RE.sub(
+        lambda m: f"{m.group('key')}:<redacted>", redacted
+    )
     return redacted
 
 
