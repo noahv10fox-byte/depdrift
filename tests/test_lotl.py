@@ -1560,6 +1560,45 @@ def test_security_4688_xml_field_names_are_mapped(tmp_path):
     assert "T1105" in verdict.techniques
 
 
+# One line per shape the redaction must survive: bare, double-, single- and
+# backslash-escaped quotes, `=`, `:` and space separators, flags, environment
+# assignments, JSON payloads and authorization headers.
+_REDACTION_VARIANTS = [
+    ('powershell.exe -Password=hunter7', "hunter7"),
+    ('powershell.exe -Password:"hunter two"', "hunter two"),
+    ("powershell.exe -Password:'hunter two'", "hunter two"),
+    (r'powershell.exe -Password=\"hunter two\"', "hunter two"),
+    ('powershell.exe -Password="hunter', "hunter"),
+    (r'powershell.exe -Password=\"hunter two\" PASSWORD="env secret"', "env secret"),
+    (r'powershell.exe -Password=\"hunter two\" PASSWORD="env secret"', "hunter two"),
+    ("powershell.exe --password hunter7", "hunter7"),
+    ('powershell.exe --password "hunter two"', "hunter two"),
+    ("powershell.exe -token:hunter7", "hunter7"),
+    ("cmd /c set PASSWORD=hunter7", "hunter7"),
+    ('cmd /c set PASSWORD="hunter two"', "hunter two"),
+    ('cmd /c set PASSWORD="hunter&two"', "hunter&two"),
+    ('curl -H "Authorization: Bearer hunter7" https://x.test', "hunter7"),
+    (
+        "curl -H 'proxy-authorization: Basic dXNlcjpwYXNz' https://x.test",
+        "dXNlcjpwYXNz",
+    ),
+    ("set HTTP_AUTHORIZATION=Bearer hunter7", "hunter7"),
+    ('curl -d \'{"password":"hunter two"}\' https://x.test', "hunter two"),
+    (r'curl -d "{\"password\":\"hunter two\"}" https://x.test', "hunter two"),
+    (r'curl -d "{\"api-key\":\"hunter two\"}" https://x.test', "hunter two"),
+    ('curl -d \'{"password":hunter7}\' https://x.test', "hunter7"),
+]
+
+
+@pytest.mark.parametrize(("line", "secret"), _REDACTION_VARIANTS)
+def test_no_secret_survives_a_quoted_or_escaped_variant(line, secret):
+    from depdrift.lotl import redact_command_line
+
+    redacted = redact_command_line(line)
+    assert secret not in redacted
+    assert "<redacted>" in redacted
+
+
 def test_redact_command_line_removes_values_but_keeps_flags():
     from depdrift.lotl import redact_command_line
 

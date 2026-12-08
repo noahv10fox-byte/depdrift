@@ -862,42 +862,50 @@ def mask_url(url: str) -> str:
 
 # Credential-bearing command-line arguments are replaced before a line is
 # copied into a report (JSON, console, CSV, HTML, SARIF, Markdown). Only the
-# obvious shapes are rewritten: URL userinfo, and flag or environment values
-# whose name looks like a password, secret, token or key.
+# obvious shapes are rewritten: URL userinfo, authorization headers, and any
+# flag, environment assignment or payload key whose name looks like a password,
+# secret, token or key.
 _SECRET_NAME = (
     r"(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|"
     r"credential|client[-_]?secret|authorization)"
 )
-_SECRET_VALUE = r"""(?:"[^"]*"?|'[^']*'?|[^\s"']+)"""
-_SECRET_ENV_VALUE = r"""(?:"[^"]*"?|'[^']*'?|[^\s"'&]+)"""
-_SECRET_FLAG_EQ_RE = re.compile(
-    rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)"
-    rf"(?P<sep>[=:])(?P<value>{_SECRET_VALUE})"
+# A credential value: a double- or single-quoted string (escaped or not, spaces
+# included) or a bare token. Every pass below shares it, so all shapes treat
+# quoting the same way.
+# The quoted arms close at the first matching quote (lazy body), otherwise an
+# escaped closing quote is swallowed as content and two arguments merge into
+# one value, which lets the second secret escape. A value whose quote never
+# closes falls back to the rest of the token.
+_SECRET_VALUE = (
+    r"""(?:\\?"(?:[^"\\]|\\.)*?\\?"|\\?"[^\s"']*|"""
+    r"""\\?'(?:[^'\\]|\\.)*?\\?'|\\?'[^\s"']*|[^\s"']+)"""
 )
-_SECRET_FLAG_SEP_RE = re.compile(
-    rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)"
-    rf"(?P<sep>\s+)(?P<value>{_SECRET_VALUE})"
+# A credential is a name, a separator and a value, in the three shapes one pass
+# rewrites: flags (``--token=x``, ``-Token:x``, ``--password x``), environment
+# assignments (``API_KEY=x``) and JSON payload keys (``"password":"x"`` and the
+# escaped ``\"password\":\"x\"`` form). Each alternative carries its own separator
+# so the prefix survives verbatim; only the value is replaced.
+_SECRET_ASSIGNMENT_RE = re.compile(
+    rf"(?i)(?:"
+    rf"(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*(?:[=:]\s*|\s+))"
+    rf"|(?P<env>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*=[ \t]*)"
+    rf"|(?P<json_key>\\?[\"']{_SECRET_NAME}\\?[\"'][ \t]*:[ \t]*)"
+    rf")(?P<value>{_SECRET_VALUE})"
 )
-_SECRET_ENV_RE = re.compile(
-    rf"(?i)(?P<name>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*)=(?P<value>{_SECRET_ENV_VALUE})"
-)
-# Authorization headers carry the credential as a scheme plus token, so the
-# flag/env patterns above would redact only the scheme word (``Bearer``) and
-# leave the token behind. This consumes the whole value instead.
+# An authorization header carries a scheme plus token, so it is matched first
+# and keeps the scheme: the generic pass above would see only ``Bearer`` as the
+# value and leave the token behind.
 _AUTH_SCHEME = r"(?:bearer|basic|digest|negotiate)"
 _AUTH_HEADER_RE = re.compile(
-    rf"(?i)(?P<name>(?<![A-Za-z0-9])(?:proxy[-_]?)?authorization)"
-    rf"(?P<sep>\s*[:=]\s*)"
-    rf"(?P<value>\"[^\"]*\"?|'[^']*'?|{_AUTH_SCHEME}\s+[^\s\"']+|[^\s\"']+)"
+    rf"(?i)(?P<prefix>(?<![A-Za-z0-9])(?:proxy[-_]?)?authorization[ \t]*[:=][ \t]*"
+    rf"(?:{_AUTH_SCHEME}\s+)?)(?P<value>{_SECRET_VALUE})"
 )
 
 
-# Secrets also travel inside request payloads (``curl -d '{"password":"x"}'``),
-# where the key/value separator is a colon and the quotes may be escaped.
-_JSON_SECRET_RE = re.compile(
-    rf"(?i)(?P<key>\\?[\"']{_SECRET_NAME}\\?[\"'])\s*:\s*"
-    rf"(?P<value>\\?\"(?:[^\"\\\\]|\\\\.)*\\?\"|'[^']*'|[^\s,}}\)&\"']+)"
-)
+def _redact_match(match: re.Match) -> str:
+    """Keep everything the pattern matched before the value, redact the value."""
+    value = match.group("value")
+    return f"{match.group(0)[: -len(value)]}<redacted>"
 
 
 def redact_command_line(text: str) -> str:
@@ -915,19 +923,8 @@ def redact_command_line(text: str) -> str:
     if not text:
         return ""
     redacted = URL_RE.sub(lambda m: mask_url(m.group(0)), text)
-    redacted = _AUTH_HEADER_RE.sub(
-        lambda m: f"{m.group('name')}{m.group('sep')}<redacted>", redacted
-    )
-    redacted = _SECRET_FLAG_EQ_RE.sub(
-        lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
-    )
-    redacted = _SECRET_FLAG_SEP_RE.sub(
-        lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
-    )
-    redacted = _SECRET_ENV_RE.sub(lambda m: f"{m.group('name')}=<redacted>", redacted)
-    redacted = _JSON_SECRET_RE.sub(
-        lambda m: f"{m.group('key')}:<redacted>", redacted
-    )
+    redacted = _AUTH_HEADER_RE.sub(_redact_match, redacted)
+    redacted = _SECRET_ASSIGNMENT_RE.sub(_redact_match, redacted)
     return redacted
 
 
