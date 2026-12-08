@@ -14,6 +14,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from . import __version__
+from .lotl import redact_command_line
 from .models import HealthReport
 from .versions import known_package_version
 
@@ -502,7 +503,9 @@ def lotl_console_report(report: dict, console: Console = None, brief: bool = Fal
                 f"{escape(f['decoded_preview'])}[/dim]"
             )
         if f.get("command_line"):
-            out.print(f"  [dim]Command: {escape(f['command_line'])}[/dim]")
+            out.print(
+                f"  [dim]Command: {escape(redact_command_line(f['command_line']))}[/dim]"
+            )
         if f.get("destination"):
             out.print(f"  [dim]Destination: {escape(f['destination'])}[/dim]")
 
@@ -563,7 +566,7 @@ def lotl_to_csv(report: dict) -> str:
                 f.get("score", 0),
                 _csv_safe(f.get("severity", "")),
                 _csv_safe(";".join(s.get("key", "") for s in f.get("signals") or [])),
-                _csv_safe(f.get("command_line", "")),
+                _csv_safe(redact_command_line(f.get("command_line", ""))),
             ]
         )
     return buffer.getvalue()
@@ -905,7 +908,9 @@ def lotl_to_html(report: dict) -> str:
                     f"<code>{esc(str(f['decoded_preview']))}</code></p>"
                 )
             if f.get("command_line"):
-                parts.append(f"<p><code>{esc(str(f['command_line']))}</code></p>")
+                parts.append(
+                    f"<p><code>{esc(str(redact_command_line(str(f['command_line']))))}</code></p>"
+                )
             parts.append("</details>")
 
     techniques = report.get("techniques") or []

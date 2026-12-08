@@ -1323,3 +1323,29 @@ def test_cache_keys_do_not_collide_for_module_paths():
     from depdrift.cache import _key
 
     assert _key("go", "example.com/a__b") != _key("go", "example.com/a/b")
+
+
+def test_package_lock_keeps_same_version_from_different_origins(tmp_path):
+    path = _write(
+        str(tmp_path),
+        "package-lock.json",
+        json.dumps(
+            {
+                "packages": {
+                    "": {},
+                    "node_modules/shared": {
+                        "version": "1.0.0",
+                        "resolved": "https://registry.npmjs.org/shared/-/shared-1.0.0.tgz",
+                    },
+                    "node_modules/a/node_modules/shared": {
+                        "version": "1.0.0",
+                        "resolved": "https://packages.example.test/npm/shared/-/shared-1.0.0.tgz",
+                    },
+                }
+            }
+        ),
+    )
+    deps = [d for d in PackageLockParser().parse(path) if d.name == "shared"]
+    # Same name and version, different provenance: both must be preserved.
+    assert len(deps) == 2
+    assert {d.source for d in deps} == {None, "custom-registry"}

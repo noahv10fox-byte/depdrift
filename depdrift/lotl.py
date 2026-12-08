@@ -860,6 +860,45 @@ def mask_url(url: str) -> str:
     return URL_USERINFO_RE.sub(lambda m: f"{m.group('scheme')}<redacted>@", url)
 
 
+# Credential-bearing command-line arguments are replaced before a line is
+# copied into a report (JSON, console, CSV, HTML, SARIF, Markdown). Only the
+# obvious shapes are rewritten: URL userinfo, and flag or environment values
+# whose name looks like a password, secret, token or key.
+_SECRET_NAME = (
+    r"(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|"
+    r"credential|client[-_]?secret|authorization)"
+)
+_SECRET_FLAG_EQ_RE = re.compile(
+    rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)=(?P<value>[^\s\"']+)"
+)
+_SECRET_FLAG_SEP_RE = re.compile(
+    rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)"
+    rf"(?P<sep>\s+)(?P<value>[^\s\"']+)"
+)
+_SECRET_ENV_RE = re.compile(
+    rf"(?i)(?P<name>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*)=(?P<value>[^\s\"'&]+)"
+)
+
+
+def redact_command_line(text: str) -> str:
+    """Redact credentials from a command line before it is reported.
+
+    Command lines are attacker-controlled and often carry passwords, API keys
+    or tokens as flag values (``--password x``, ``--token=x``) or environment
+    assignments (``API_KEY=x``). Only those values are replaced; flags, paths
+    and the rest of the command shape stay visible because analysts need them.
+    """
+    if not text:
+        return ""
+    redacted = URL_RE.sub(lambda m: mask_url(m.group(0)), text)
+    redacted = _SECRET_FLAG_EQ_RE.sub(lambda m: f"{m.group('flag')}=<redacted>", redacted)
+    redacted = _SECRET_FLAG_SEP_RE.sub(
+        lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
+    )
+    redacted = _SECRET_ENV_RE.sub(lambda m: f"{m.group('name')}=<redacted>", redacted)
+    return redacted
+
+
 def _destination_flags(url: str) -> List[str]:
     """Weak reputation hints derived from a URL (never a block decision)."""
     flags: List[str] = []
@@ -959,7 +998,7 @@ class ProcessEvent:
             "account": self.account,
             "image": self.image,
             "parent_image": self.parent_image,
-            "command_line": self.command_line,
+            "command_line": redact_command_line(self.command_line),
             "destination": self.destination_url,
             "event_id": self.event_id,
             "source": self.source,
@@ -1020,13 +1059,16 @@ def load_events(rows: Sequence[dict]) -> List[ProcessEvent]:
 
 def _parse_rows(text: str) -> List[dict]:
     stripped = text.lstrip()
-    rows: List[dict] = []
+    if not stripped:
+        return []
     if stripped.startswith("["):
         try:
             data = json.loads(text)
-        except json.JSONDecodeError:
-            return rows
-        return data if isinstance(data, list) else []
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid JSON telemetry: {exc}") from exc
+        if not isinstance(data, list):
+            raise ValueError("invalid JSON telemetry: expected an array of events")
+        return [row for row in data if isinstance(row, dict)]
     if stripped.startswith("{"):
         try:
             data = json.loads(text)
@@ -1034,9 +1076,10 @@ def _parse_rows(text: str) -> List[dict]:
             data = None
         if isinstance(data, dict):
             if isinstance(data.get("events"), list):
-                return data["events"]
+                return [row for row in data["events"] if isinstance(row, dict)]
             if "image" in data or "image_path" in data:
                 return [data]
+        rows: List[dict] = []
         for line in text.splitlines():
             line = line.strip()
             if not line:
@@ -1047,7 +1090,10 @@ def _parse_rows(text: str) -> List[dict]:
                 continue
             if isinstance(item, dict):
                 rows.append(item)
+        if not rows:
+            raise ValueError("invalid JSON telemetry: no complete JSON object found")
         return rows
+    rows = []
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -1058,6 +1104,8 @@ def _parse_rows(text: str) -> List[dict]:
             continue
         if isinstance(item, dict):
             rows.append(item)
+    if not rows:
+        raise ValueError("invalid JSON telemetry: no complete JSON object found")
     return rows
 
 
@@ -1132,9 +1180,12 @@ def load_events_from_xml(path: str) -> List[ProcessEvent]:
         raise ValueError(
             f"{path} is larger than the {_XML_MAX_BYTES // (1024 * 1024)} MiB XML limit"
         )
+    # Scan the whole document, not just a fixed prefix: a DTD hidden behind a
+    # long comment would otherwise slip past the check (the size cap above
+    # bounds the read).
     with open(path, "rb") as fh:
-        head = fh.read(8192).upper()
-    if any(token in head for token in _XML_FORBIDDEN):
+        content = fh.read().upper()
+    if any(token in content for token in _XML_FORBIDDEN):
         raise ValueError("XML with a DTD/ENTITY declaration is not accepted")
 
     try:
@@ -1284,7 +1335,7 @@ class Finding:
             "binary": self.binary,
             "binary_role": self.binary_role,
             "parent": self.parent_executable,
-            "command_line": self.event.command_line,
+            "command_line": redact_command_line(self.event.command_line),
             "destination": self.event.destination_url,
             "score": self.score,
             "severity": self.severity,

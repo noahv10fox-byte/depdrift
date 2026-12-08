@@ -430,3 +430,37 @@ def test_init_hook_does_not_overwrite_existing_hook(tmp_path):
     res = CliRunner().invoke(main, ["init-hook", str(tmp_path)])
     assert res.exit_code == 1
     assert hook.read_text(encoding="utf-8") == "custom hook"
+
+
+def test_lotl_save_baseline_learns_events_once(tmp_path):
+    events = tmp_path / "events.json"
+    events.write_text(
+        json.dumps(
+            [
+                {
+                    "timestamp": "2026-12-01T00:00:00Z",
+                    "host": "ws-1",
+                    "account": "a",
+                    "image": "C:/Windows/System32/cmd.exe",
+                    "command_line": "cmd.exe /c whoami",
+                },
+                {
+                    "timestamp": "2026-12-01T00:00:01Z",
+                    "host": "ws-1",
+                    "account": "a",
+                    "image": "C:/Windows/System32/cmd.exe",
+                    "command_line": "cmd.exe /c whoami",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    baseline = tmp_path / "baseline.json"
+    result = CliRunner().invoke(
+        main,
+        ["lotl", "--events", str(events), "--save-baseline", str(baseline), "-f", "json"],
+    )
+    assert result.exit_code == 0, result.output
+    data = json.loads(baseline.read_text(encoding="utf-8"))
+    # Two events on the same (host, account, binary) key must count as two, not four.
+    assert max(data["occurrences"].values()) == 2

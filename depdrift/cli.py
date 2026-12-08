@@ -1195,6 +1195,7 @@ def lotl(
         _print_banner()
 
     source = events_file or path
+    learned_from_input = False
     if demo:
         if source:
             console.print(
@@ -1227,6 +1228,7 @@ def lotl(
             # No baseline supplied: learn one from the same input, and say so,
             # otherwise 'rare' would be overstated.
             baseline = Baseline(window_days=window_days).learn(events)
+            learned_from_input = True
             _status(
                 "No baseline file given; learned a baseline from the same input. "
                 "Rarity signals are then meaningless - prefer a separate historical baseline."
@@ -1236,7 +1238,10 @@ def lotl(
         sys.exit(2)
 
     if save_baseline:
-        baseline.learn(events, window_days=window_days)
+        # The baseline may already have been learned from this same input
+        # above; learning it twice would double every count in the saved file.
+        if not learned_from_input:
+            baseline.learn(events, window_days=window_days)
         Path(save_baseline).write_text(json.dumps(baseline.to_dict(), indent=2), encoding="utf-8")
         _status(f"Baseline saved to {save_baseline}")
 

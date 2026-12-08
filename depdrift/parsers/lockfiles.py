@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 from urllib.parse import urlsplit
 
 try:
@@ -132,20 +132,35 @@ class PackageLockParser(BaseParser):
                     walk(meta.get("dependencies") or {}, name)
 
             walk(data.get("dependencies") or {}, None)
-        # Keep distinct installed versions while merging provenance for duplicates.
-        seen = {}
+        # Keep distinct installed versions and distinct provenance: the same
+        # name/version can legitimately be installed once from the public
+        # registry and once from a private registry, git ref or local path.
+        # Only entries that also share (source, local) are merged.
+        groups: Dict[tuple, List[Dependency]] = {}
+        order: List[tuple] = []
         for d in deps:
             key = (d.name, d.resolved_version or d.version)
-            if key in seen:
-                existing = seen[key]
+            if key not in groups:
+                groups[key] = []
+                order.append(key)
+            groups[key].append(d)
+
+        merged: List[Dependency] = []
+        for key in order:
+            by_origin: Dict[tuple, Dependency] = {}
+            for d in groups[key]:
+                origin = (d.source, d.local)
+                existing = by_origin.get(origin)
+                if existing is None:
+                    by_origin[origin] = d
+                    continue
                 existing.direct = existing.direct or d.direct
                 existing.transitive = not existing.direct
                 for pr in d.required_by:
                     if pr not in existing.required_by:
                         existing.required_by.append(pr)
-                continue
-            seen[key] = d
-        return list(seen.values())
+            merged.extend(by_origin.values())
+        return merged
 
 
 class PoetryLockParser(BaseParser):

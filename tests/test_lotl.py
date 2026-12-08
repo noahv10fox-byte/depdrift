@@ -1558,3 +1558,70 @@ def test_security_4688_xml_field_names_are_mapped(tmp_path):
     verdict = evaluate(event)
     assert verdict.score >= 60
     assert "T1105" in verdict.techniques
+
+
+def test_redact_command_line_removes_values_but_keeps_flags():
+    from depdrift.lotl import redact_command_line
+
+    line = redact_command_line(
+        "curl https://alice:hunter2@example.test/x --password hunter2 --api-key=abc123"
+    )
+    assert "hunter2" not in line
+    assert "abc123" not in line
+    assert "--password <redacted>" in line
+    assert "--api-key=<redacted>" in line
+    assert "https://<redacted>@example.test/x" in line
+
+
+def test_command_line_credentials_are_redacted_in_reports():
+    event = _event(
+        image=PS,
+        parent=WINWORD,
+        command_line=(
+            "powershell.exe -Command Invoke-WebRequest "
+            "https://alice:hunter2@example.test/x -Password hunter2 "
+            "--api-key=abc123 --token topsecret"
+        ),
+    )
+    report = build_report([event], baseline=_baseline(event))
+    rendered = " ".join(
+        [
+            json.dumps(report),
+            lotl_to_json(report),
+            lotl_to_jsonl(report),
+            lotl_to_csv(report),
+            lotl_to_html(report),
+            lotl_to_sarif(report),
+            lotl_to_markdown(report),
+        ]
+    )
+    for secret in ("hunter2", "abc123", "topsecret"):
+        assert secret not in rendered
+    assert "<redacted>" in rendered
+
+
+def test_malformed_json_telemetry_raises_a_clear_error(tmp_path):
+    path = tmp_path / "events.json"
+    path.write_text('{"image": "cmd.exe", ', encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid JSON"):
+        load_events_from_path(str(path))
+
+    # A JSON-lines file still tolerates individual bad lines when at least one
+    # record parses.
+    jsonl = tmp_path / "events.jsonl"
+    jsonl.write_text('{"image": "cmd.exe"}\n{broken\n', encoding="utf-8")
+    assert len(load_events_from_path(str(jsonl))) == 1
+
+
+def test_xml_dtd_hidden_after_a_long_comment_is_rejected(tmp_path):
+    padding = " " * 9000
+    path = tmp_path / "evil.xml"
+    path.write_text(
+        '<?xml version="1.0"?>\n'
+        f"<!--{padding}-->\n"
+        '<!DOCTYPE lolz [<!ENTITY lol "lol">]>\n'
+        "<Events></Events>\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="DTD/ENTITY"):
+        load_events_from_path(str(path))
