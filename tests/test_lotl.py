@@ -1573,6 +1573,37 @@ def test_redact_command_line_removes_values_but_keeps_flags():
     assert "https://<redacted>@example.test/x" in line
 
 
+def test_redact_command_line_handles_quoted_and_colon_separated_values():
+    from depdrift.lotl import redact_command_line
+
+    line = redact_command_line(
+        "powershell.exe -Password:\"hunter two\" "
+        "--token='abc 123' -ApiKey=\"xyz 789\" PASSWORD=\"env secret\""
+    )
+    for secret in ("hunter", "two", "abc", "123", "xyz", "789", "env secret"):
+        assert secret not in line
+    assert "-Password:<redacted>" in line
+    assert "--token=<redacted>" in line
+    assert "-ApiKey=<redacted>" in line
+    assert "PASSWORD=<redacted>" in line
+
+
+def test_quoted_credentials_are_redacted_in_reports():
+    event = _event(
+        image=PS,
+        parent=WINWORD,
+        command_line=(
+            'powershell.exe -Command "vbscript" -Password="hunter two" '
+            "PASSWORD='env secret' --api-key=\"abc 123\""
+        ),
+    )
+    report = build_report([event], baseline=_baseline(event))
+    rendered = lotl_to_json(report) + lotl_to_html(report)
+    for secret in ("hunter two", "env secret", "abc 123"):
+        assert secret not in rendered
+    assert "<redacted>" in rendered
+
+
 def test_command_line_credentials_are_redacted_in_reports():
     event = _event(
         image=PS,

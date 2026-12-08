@@ -868,15 +868,18 @@ _SECRET_NAME = (
     r"(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|"
     r"credential|client[-_]?secret|authorization)"
 )
+_SECRET_VALUE = r"""(?:"[^"]*"?|'[^']*'?|[^\s"']+)"""
+_SECRET_ENV_VALUE = r"""(?:"[^"]*"?|'[^']*'?|[^\s"'&]+)"""
 _SECRET_FLAG_EQ_RE = re.compile(
-    rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)=(?P<value>[^\s\"']+)"
+    rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)"
+    rf"(?P<sep>[=:])(?P<value>{_SECRET_VALUE})"
 )
 _SECRET_FLAG_SEP_RE = re.compile(
     rf"(?i)(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*)"
-    rf"(?P<sep>\s+)(?P<value>[^\s\"']+)"
+    rf"(?P<sep>\s+)(?P<value>{_SECRET_VALUE})"
 )
 _SECRET_ENV_RE = re.compile(
-    rf"(?i)(?P<name>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*)=(?P<value>[^\s\"'&]+)"
+    rf"(?i)(?P<name>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*)=(?P<value>{_SECRET_ENV_VALUE})"
 )
 
 
@@ -884,14 +887,18 @@ def redact_command_line(text: str) -> str:
     """Redact credentials from a command line before it is reported.
 
     Command lines are attacker-controlled and often carry passwords, API keys
-    or tokens as flag values (``--password x``, ``--token=x``) or environment
-    assignments (``API_KEY=x``). Only those values are replaced; flags, paths
-    and the rest of the command shape stay visible because analysts need them.
+    or tokens as flag values (``--password x``, ``--token=x``, ``-Password:x``)
+    or environment assignments (``API_KEY=x``). Only those values are replaced;
+    flags, paths and the rest of the command shape stay visible because
+    analysts need them. Quoted values are swallowed whole, so a secret with
+    spaces (``--password="hunter two"``) is redacted too.
     """
     if not text:
         return ""
     redacted = URL_RE.sub(lambda m: mask_url(m.group(0)), text)
-    redacted = _SECRET_FLAG_EQ_RE.sub(lambda m: f"{m.group('flag')}=<redacted>", redacted)
+    redacted = _SECRET_FLAG_EQ_RE.sub(
+        lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
+    )
     redacted = _SECRET_FLAG_SEP_RE.sub(
         lambda m: f"{m.group('flag')}{m.group('sep')}<redacted>", redacted
     )
