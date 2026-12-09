@@ -862,9 +862,10 @@ def mask_url(url: str) -> str:
 
 # Credential-bearing command-line arguments are replaced before a line is
 # copied into a report (JSON, console, CSV, HTML, SARIF, Markdown). Only the
-# obvious shapes are rewritten: URL userinfo, authorization headers, and any
-# flag, environment assignment or payload key whose name looks like a password,
-# secret, token or key.
+# obvious shapes are rewritten: URL userinfo, authorization headers, any flag,
+# environment assignment or payload key whose name looks like a password,
+# secret, token or key, and values assigned to variables that are later used
+# as credentials (indirection).
 _SECRET_NAME = (
     r"(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|"
     r"credential|client[-_]?secret|authorization)"
@@ -890,6 +891,8 @@ _SECRET_ASSIGNMENT_RE = re.compile(
     rf"(?P<flag>--?[A-Za-z0-9_-]*{_SECRET_NAME}[A-Za-z0-9_-]*(?:[=:]\s*|\s+))"
     rf"|(?P<env>\b[A-Z0-9_]*{_SECRET_NAME}[A-Z0-9_]*=[ \t]*)"
     rf"|(?P<json_key>\\?[\"']{_SECRET_NAME}\\?[\"'][ \t]*:[ \t]*)"
+    rf"|(?:\$[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*)"
+    rf"|(?:\b(?:set|export)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*)"
     rf")(?P<value>{_SECRET_VALUE})"
 )
 # An authorization header carries a scheme plus token, so it is matched first

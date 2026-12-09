@@ -1587,6 +1587,12 @@ _REDACTION_VARIANTS = [
     (r'curl -d "{\"password\":\"hunter two\"}" https://x.test', "hunter two"),
     (r'curl -d "{\"api-key\":\"hunter two\"}" https://x.test', "hunter two"),
     ('curl -d \'{"password":hunter7}\' https://x.test', "hunter7"),
+    # Secrets passed by indirection: the value lives in a variable that is
+    # only referenced where the secret is consumed.
+    (r"$t='hunter two'; Invoke-RestMethod -Token $t", "hunter two"),
+    (r'$t="hunter two"; Invoke-RestMethod -Token $t', "hunter two"),
+    (r"$t=\"hunter two\"; Invoke-RestMethod -Token $t", "hunter two"),
+    (r"$t=hunter7; Invoke-RestMethod -Token $t", "hunter7"),
 ]
 
 
