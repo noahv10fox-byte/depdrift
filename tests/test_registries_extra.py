@@ -1,10 +1,6 @@
 """Extra registry coverage tests."""
 from __future__ import annotations
 
-import json
-
-import pytest
-
 
 def _resp(status=200, payload=None, url=""):
     class R:
@@ -16,7 +12,7 @@ def _resp(status=200, payload=None, url=""):
 
         def raise_for_status(self):
             if status >= 400:
-                raise Exception(f"HTTP {status}")
+                raise RuntimeError(f"HTTP {status}")
 
         def json(self):
             return payload if payload is not None else {}
@@ -194,7 +190,7 @@ def test_plugins_apply_rules():
     dep = Dependency(name="evil-pkg", ecosystem="npm", version="1.0.0", direct=True, manifest="package.json")
     rep = HealthReport(dependency=dep, score=10, grade="F", flags=[])
     cfg = {"rules": [{"name_contains": "evil", "ecosystem": "npm", "max_score": 50, "flag": "custom", "suspicious": True}]}
-    out = apply_rules([rep], cfg)
+    apply_rules([rep], cfg)
     assert rep.flags == ["custom"]
     assert rep.suspicious is True
     # rule not matching ecosystem is skipped

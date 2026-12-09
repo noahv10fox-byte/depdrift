@@ -56,7 +56,8 @@ class BaseRegistry(ABC):
             return RegistryInfo(
                 name=name, ecosystem=self.ecosystem, found=None, error="offline mode"
             )
-        for attempt in range(retries + 1):
+        info = None
+        for attempt in range(max(retries, 0) + 1):
             try:
                 info = self.fetch(name)
                 if info.error and info.found is None and attempt < retries:
@@ -70,6 +71,8 @@ class BaseRegistry(ABC):
                     info = RegistryInfo(
                         name=name, ecosystem=self.ecosystem, found=None, error=str(e)
                     )
+        if info is None:
+            info = RegistryInfo(name=name, ecosystem=self.ecosystem, found=None, error="fetch failed")
         if use_cache and getattr(info, "found", False) and not getattr(info, "error", None):
             try:
                 _cache.set(self.ecosystem, name, _info_to_dict(info))

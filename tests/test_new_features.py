@@ -583,7 +583,7 @@ def test_sarif_uses_repo_relative_uri_and_current_version(tmp_path):
     )
     sarif = to_sarif([report], tmp_path)
     run = sarif["runs"][0]
-    assert run["tool"]["driver"]["version"] == "0.2.0"
+    assert run["tool"]["driver"]["version"] == "0.4.0"
     assert (
         run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
         == "package.json"
