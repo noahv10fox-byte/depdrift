@@ -50,10 +50,13 @@ class CratesRegistry(BaseRegistry):
 
         # versions
         versions = data.get("versions", [])
+        if not isinstance(versions, list):
+            versions = []
+        versions = [v for v in versions if isinstance(v, dict)]
         info.yanked_versions = {
             version["num"]: bool(version.get("yanked"))
             for version in versions
-            if version.get("num")
+            if isinstance(version, dict) and version.get("num")
         }
         if versions:
             latest = next(

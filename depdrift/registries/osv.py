@@ -186,7 +186,7 @@ def fetch_cves(
             severity_entries = []
         for s in severity_entries:
             if not isinstance(s, dict):
-                return None
+                continue
             score_str = s.get("score", "")
             if not isinstance(score_str, str):
                 continue

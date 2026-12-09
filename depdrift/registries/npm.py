@@ -64,10 +64,16 @@ class NpmRegistry(BaseRegistry):
 
         # latest version metadata
         versions = data.get("versions", {})
+        if not isinstance(versions, dict):
+            versions = {}
         info.yanked_versions = {
-            version: bool(meta.get("deprecated")) for version, meta in versions.items()
+            version: bool(meta.get("deprecated"))
+            for version, meta in versions.items()
+            if isinstance(version, str) and isinstance(meta, dict)
         }
         for version, metadata in versions.items():
+            if not isinstance(version, str) or not isinstance(metadata, dict):
+                continue
             scripts = metadata.get("scripts") or {}
             version_scripts = [
                 f"{key}: {scripts[key]}"
@@ -93,8 +99,14 @@ class NpmRegistry(BaseRegistry):
 
         # maintainers
         maintainers = data.get("maintainers") or latest_meta.get("maintainers") or []
+        if not isinstance(maintainers, list):
+            maintainers = []
         info.maintainers_known = "maintainers" in data or "maintainers" in latest_meta
-        info.maintainers = [Maintainer(m.get("name", ""), m.get("email")) for m in maintainers]
+        info.maintainers = [
+            Maintainer(m.get("name", ""), m.get("email"))
+            for m in maintainers
+            if isinstance(m, dict)
+        ]
 
         # time
         times = data.get("time", {})

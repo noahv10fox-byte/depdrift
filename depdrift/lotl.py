@@ -878,8 +878,8 @@ _SECRET_NAME = (
 # one value, which lets the second secret escape. A value whose quote never
 # closes falls back to the rest of the token.
 _SECRET_VALUE = (
-    r"""(?:\\?"(?:[^"\\]|\\.)*?\\?"|\\?"[^\s"']*|"""
-    r"""\\?'(?:[^'\\]|\\.)*?\\?'|\\?'[^\s"']*|[^\s"']+)"""
+    r"""(?:\\?"(?:[^"\\]|\\.)*?\\?"|\\?"[^\s"'&|();<>]*|"""
+    r"""\\?'(?:[^'\\]|\\.)*?\\?'|\\?'[^\s"'&|();<>]*|[^\s"'&|();<>]+)"""
 )
 # A credential is a name, a separator and a value, in the three shapes one pass
 # rewrites: flags (``--token=x``, ``-Token:x``, ``--password x``), environment

@@ -53,12 +53,21 @@ class PyPIRegistry(BaseRegistry):
 
         # release time from releases
         releases = data.get("releases", {})
+        if not isinstance(releases, dict):
+            releases = {}
         info.yanked_versions = {
             version: bool(files) and all(bool(file.get("yanked", False)) for file in files)
             for version, files in releases.items()
+            if isinstance(version, str) and isinstance(files, list)
         }
         ver = info.latest_version
-        if ver and ver in releases and releases[ver]:
+        if (
+            ver
+            and ver in releases
+            and isinstance(releases[ver], list)
+            and releases[ver]
+            and isinstance(releases[ver][0], dict)
+        ):
             upload = releases[ver][0].get("upload_time_iso_8601") or releases[ver][0].get(
                 "upload_time"
             )
@@ -69,7 +78,7 @@ class PyPIRegistry(BaseRegistry):
         # first published: earliest release upload_time
         first = None
         for files in releases.values():
-            if not files:
+            if not isinstance(files, list) or not files or not isinstance(files[0], dict):
                 continue
             t = files[0].get("upload_time_iso_8601") or files[0].get("upload_time")
             try:
