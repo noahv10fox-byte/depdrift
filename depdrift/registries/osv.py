@@ -172,18 +172,18 @@ def fetch_cves(
         return None
     for vuln in vulnerabilities:
         if not isinstance(vuln, dict):
-            return None
+            continue
         vid = vuln.get("id", "")
         if not isinstance(vid, str) or not vid:
-            return None
+            continue
         database_specific = vuln.get("database_specific") or {}
         if not isinstance(database_specific, dict):
-            return None
+            database_specific = {}
         sev = str(database_specific.get("severity") or "MEDIUM").upper()
         cvss_scores = []
         severity_entries = vuln.get("severity", []) or []
         if not isinstance(severity_entries, list):
-            return None
+            severity_entries = []
         for s in severity_entries:
             if not isinstance(s, dict):
                 return None
@@ -224,7 +224,7 @@ def fetch_cves(
                 sev = "LOW"
         affected = vuln.get("affected", []) or []
         if not isinstance(affected, list) or any(not isinstance(item, dict) for item in affected):
-            return None
+            continue
         if not affected:
             continue
         matching = []

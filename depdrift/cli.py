@@ -967,7 +967,7 @@ def init_hook(path, min_score):
         raise click.ClickException(f"refusing to overwrite existing hook: {hook}")
     content = f"""#!/bin/sh
 # DepDrift pre-commit hook
-python -m depdrift scan . --min-score {min_score} >/dev/null 2>&1
+{sys.executable} -m depdrift scan . --min-score {min_score} >/dev/null 2>&1
 if [ $? -ne 0 ]; then
   echo "DepDrift: dependency health below threshold. Run: depdrift scan ."
   exit 1

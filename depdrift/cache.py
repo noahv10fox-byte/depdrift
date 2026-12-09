@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -44,7 +45,7 @@ def set(ecosystem: str, name: str, value: Any) -> None:
             return
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         p = CACHE_DIR / _key(ecosystem, name)
-        tmp = p.with_suffix(".tmp")
+        tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
         tmp.write_text(
             json.dumps({"_ts": time.time(), "value": value}, default=str), encoding="utf-8"
         )
