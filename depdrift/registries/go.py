@@ -25,7 +25,7 @@ class GoRegistry(BaseRegistry):
         escaped = "".join(f"!{char.lower()}" if char.isupper() else char for char in name)
         qname = quote(escaped, safe="/!@._-~")
         try:
-            r = requests.get(f"{GO_PROXY}/{qname}/@latest", timeout=15)
+            r = requests.get(f"{GO_PROXY}/{qname}/@latest", timeout=15, headers={"User-Agent": "depdrift"})
             if r.status_code == 404:
                 info.found = False
                 info.error = "not found in Go module proxy"

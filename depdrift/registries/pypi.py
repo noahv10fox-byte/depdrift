@@ -25,7 +25,7 @@ class PyPIRegistry(BaseRegistry):
             return info
         qname = quote(name, safe="")
         try:
-            r = requests.get(f"{PYPI_API}/{qname}/json", timeout=15)
+            r = requests.get(f"{PYPI_API}/{qname}/json", timeout=15, headers={"User-Agent": "depdrift"})
             if r.status_code == 404:
                 info.found = False
                 info.error = "not found in PyPI"
@@ -87,7 +87,7 @@ class PyPIRegistry(BaseRegistry):
         # weekly downloads via pypistats (best effort)
         info.downloads_known = False
         try:
-            dr = requests.get(f"{PYPISTATS}/{qname}/recent", timeout=15)
+            dr = requests.get(f"{PYPISTATS}/{qname}/recent", timeout=15, headers={"User-Agent": "depdrift"})
             if dr.ok:
                 downloads = dr.json().get("data", {}).get("last_week")
                 if (

@@ -159,7 +159,7 @@ def fetch_cves(
 
     cves: list[CVE] = []
     try:
-        r = requests.post(OSV_API, json=payload, timeout=15)
+        r = requests.post(OSV_API, json=payload, timeout=15, headers={"User-Agent": "depdrift"})
         if not r.ok:
             return None
         data = r.json()

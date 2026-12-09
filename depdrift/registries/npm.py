@@ -36,7 +36,7 @@ class NpmRegistry(BaseRegistry):
             return info
         qname = quote(name, safe="@/")
         try:
-            r = requests.get(f"{NPM_API}/{qname}", timeout=15)
+            r = requests.get(f"{NPM_API}/{qname}", timeout=15, headers={"User-Agent": "depdrift"})
             if r.status_code == 404:
                 info.found = False
                 info.error = "not found in npm registry"
@@ -117,7 +117,7 @@ class NpmRegistry(BaseRegistry):
         info.downloads_known = False
         try:
             downloads_name = quote(name, safe="@")
-            dr = requests.get(f"{NPM_DOWNLOADS}/{downloads_name}", timeout=15)
+            dr = requests.get(f"{NPM_DOWNLOADS}/{downloads_name}", timeout=15, headers={"User-Agent": "depdrift"})
             if dr.ok:
                 downloads = dr.json().get("downloads")
                 if (
