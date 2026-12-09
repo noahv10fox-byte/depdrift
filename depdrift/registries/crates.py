@@ -38,7 +38,14 @@ class CratesRegistry(BaseRegistry):
             info.error = str(e)
             return info
 
+        if not isinstance(data, dict):
+            info.found = False
+            info.error = "invalid response from crates.io"
+            return info
+
         crate = data.get("crate", {})
+        if not isinstance(crate, dict):
+            crate = {}
         info.found = True
         info.latest_version = crate.get("max_version") or crate.get("newest_version")
         info.description = crate.get("description")

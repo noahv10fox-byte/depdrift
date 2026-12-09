@@ -37,6 +37,11 @@ class GoRegistry(BaseRegistry):
             info.error = str(e)
             return info
 
+        if not isinstance(data, dict):
+            info.found = False
+            info.error = "invalid response from Go module proxy"
+            return info
+
         info.found = True
         info.latest_version = data.get("Version")
         t = data.get("Time")

@@ -37,8 +37,15 @@ class PyPIRegistry(BaseRegistry):
             info.error = str(e)
             return info
 
+        if not isinstance(data, dict):
+            info.found = False
+            info.error = "invalid response from PyPI"
+            return info
+
         info.found = True
         meta = data.get("info", {})
+        if not isinstance(meta, dict):
+            meta = {}
         info.latest_version = meta.get("version")
         info.description = meta.get("summary")
         info.homepage = meta.get("home_page") or meta.get("project_url")

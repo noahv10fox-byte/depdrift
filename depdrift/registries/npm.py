@@ -48,8 +48,16 @@ class NpmRegistry(BaseRegistry):
             info.error = str(e)
             return info
 
+        if not isinstance(data, dict):
+            info.found = False
+            info.error = "invalid response from npm registry"
+            return info
+
         info.found = True
-        info.latest_version = data.get("dist-tags", {}).get("latest")
+        dist_tags = data.get("dist-tags", {})
+        if not isinstance(dist_tags, dict):
+            dist_tags = {}
+        info.latest_version = dist_tags.get("latest")
         info.description = data.get("description")
         info.homepage = data.get("homepage")
         repo = data.get("repository")

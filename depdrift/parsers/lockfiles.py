@@ -68,7 +68,11 @@ class PackageLockParser(BaseParser):
         deps: List[Dependency] = []
         # lockfileVersion 2/3: packages map
         packages = data.get("packages") or {}
+        if not isinstance(packages, dict):
+            packages = {}
         root_meta = packages.get("", {})
+        if not isinstance(root_meta, dict):
+            root_meta = {}
         direct_names = set()
         for group in (
             "dependencies",
@@ -78,7 +82,7 @@ class PackageLockParser(BaseParser):
         ):
             direct_names.update((root_meta.get(group) or {}).keys())
         for pkg_path, meta in packages.items():
-            if not pkg_path or pkg_path == "":
+            if not pkg_path or pkg_path == "" or not isinstance(meta, dict):
                 continue
             # node_modules/foo or node_modules/foo/node_modules/bar
             path_name = pkg_path.split("node_modules/")[-1]
