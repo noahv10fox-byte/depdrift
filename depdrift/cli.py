@@ -945,9 +945,9 @@ def init_hook(path, min_score):
     """Generate a pre-commit hook that blocks low-scoring deps."""
     root = Path(path).resolve()
     try:
-        import subprocess
+        import subprocess  # nosec
 
-        git_path = subprocess.run(
+        git_path = subprocess.run(  # nosec
             ["git", "-C", str(root), "rev-parse", "--git-path", "hooks"],
             check=True,
             capture_output=True,

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "depdrift"
-version = "0.4.0"
+version = "0.5.0"
 description = "Detect abandoned, unmaintained and suspicious dependencies before they become a supply-chain incident."
 readme = "README.md"
 license = { text = "MIT" }
@@ -27,6 +27,7 @@ dependencies = [
     "packaging>=23.0",
     "tomli>=2.0; python_version < '3.11'",
     "cvss>=3.2",
+    "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
@@ -49,3 +50,6 @@ line-length = 100
 target-version = "py310"
 [tool.ruff.lint]
 ignore = ["UP006", "UP035", "UP045"]
+
+[tool.bandit]
+skips = ["B108"]

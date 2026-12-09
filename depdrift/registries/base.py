@@ -76,7 +76,7 @@ class BaseRegistry(ABC):
         if use_cache and getattr(info, "found", False) and not getattr(info, "error", None):
             try:
                 _cache.set(self.ecosystem, name, _info_to_dict(info))
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001, S110  # nosec B110
                 pass
         return info
 

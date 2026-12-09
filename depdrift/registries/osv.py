@@ -147,7 +147,7 @@ def fetch_cves(
         if cached is not None:
             try:
                 return [_dict_to_cve(d) for d in cached]
-            except Exception:  # noqa: BLE001, S110
+            except Exception:  # noqa: BLE001, S110  # nosec B110
                 pass
 
     if not allow_network:
@@ -248,6 +248,6 @@ def fetch_cves(
     if use_cache and cache_version != "*":
         try:
             _cache.set_cves(ecosystem, name, cache_version, [_cve_to_dict(c) for c in cves])
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001, S110  # nosec B110
             pass
     return cves

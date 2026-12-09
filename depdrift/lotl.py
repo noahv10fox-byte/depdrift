@@ -35,7 +35,11 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
-from xml.etree import ElementTree
+
+try:
+    from defusedxml import ElementTree
+except ImportError:  # pragma: no cover - fallback keeps the hardened mitigation
+    from xml.etree import ElementTree  # nosec
 
 try:  # package version, for report provenance (never fatal)
     from . import __version__ as TOOL_VERSION
@@ -592,9 +596,9 @@ CHILD_OF_APP = {
 STAGING_HINTS = (
     "\\temp\\",
     "\\windows\\temp\\",
-    "/tmp/",
-    "/var/tmp/",
-    "/dev/shm/",
+    "/tmp/",  # nosec B108
+    "/var/tmp/",  # nosec B108
+    "/dev/shm/",  # nosec B108
     "appdata\\local\\temp",
     "appdata/roaming",
     "\\downloads\\",
@@ -867,7 +871,7 @@ def mask_url(url: str) -> str:
 # secret, token or key, and values assigned to variables that are later used
 # as credentials (indirection).
 _SECRET_NAME = (
-    r"(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|"
+    r"(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|"  # nosec B105
     r"credential|client[-_]?secret|authorization)"
 )
 # A credential value: a double- or single-quoted string (escaped or not, spaces
@@ -878,7 +882,7 @@ _SECRET_NAME = (
 # one value, which lets the second secret escape. A value whose quote never
 # closes falls back to the rest of the token.
 _SECRET_VALUE = (
-    r"""(?:\\?"(?:[^"\\]|\\.)*?\\?"|\\?"[^\s"'&|();<>]*|"""
+    r"""(?:\\?"(?:[^"\\]|\\.)*?\\?"|\\?"[^\s"'&|();<>]*|"""  # nosec B105
     r"""\\?'(?:[^'\\]|\\.)*?\\?'|\\?'[^\s"'&|();<>]*|[^\s"'&|();<>]+)"""
 )
 # A credential is a name, a separator and a value, in the three shapes one pass
@@ -1221,7 +1225,7 @@ def load_events_from_xml(path: str) -> List[ProcessEvent]:
         raise ValueError("XML with a DTD/ENTITY declaration is not accepted")
 
     try:
-        tree = ElementTree.parse(path)
+        tree = ElementTree.parse(path)  # nosec B405,B314
     except ElementTree.ParseError as exc:
         raise ValueError(f"invalid XML in {path}: {exc}") from exc
 

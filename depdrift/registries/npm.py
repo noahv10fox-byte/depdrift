@@ -147,7 +147,7 @@ class NpmRegistry(BaseRegistry):
                 ):
                     info.weekly_downloads = downloads
                     info.downloads_known = True
-        except Exception:  # noqa: BLE001, S110
+        except Exception:  # noqa: BLE001, S110  # nosec B110
             pass
 
         return info

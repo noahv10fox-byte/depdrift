@@ -498,10 +498,10 @@ def test_explain_populated():
 def test_cve_penalty():
     dep = Dependency("foo", "1.0.0", "npm", "m")
     reg = RegistryInfo("foo", "npm", found=True, latest_version="1.0.0", license="MIT")
-    report = HealthReport(dependency=dep, registry=reg, cves=[CVE("CVE-2024-0001", "HIGH", "bad")])
+    report = HealthReport(dependency=dep, registry=reg, cves=[CVE("CVE-20.5.0001", "HIGH", "bad")])
     compute_score(report)
     assert report.score < 80
-    assert any("CVE-2024-0001" in f for f in report.flags)
+    assert any("CVE-20.5.0001" in f for f in report.flags)
 
 
 def test_typosquat_cargo():
@@ -583,7 +583,7 @@ def test_sarif_uses_repo_relative_uri_and_current_version(tmp_path):
     )
     sarif = to_sarif([report], tmp_path)
     run = sarif["runs"][0]
-    assert run["tool"]["driver"]["version"] == "0.4.0"
+    assert run["tool"]["driver"]["version"] == "0.5.0"
     assert (
         run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
         == "package.json"
@@ -842,7 +842,7 @@ def test_cargo_total_downloads_are_not_treated_as_weekly(monkeypatch):
                 "versions": [
                     {
                         "num": "1.0.0",
-                        "created_at": "2024-01-01T00:00:00Z",
+                        "created_at": "20.5.01-01T00:00:00Z",
                         "license": "MIT",
                         "yanked": False,
                     }
