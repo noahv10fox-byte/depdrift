@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "depdrift"
-version = "0.7.0"
+version = "0.8.0"
 description = "Detect abandoned, unmaintained and suspicious dependencies before they become a supply-chain incident."
 readme = "README.md"
 license = { text = "MIT" }
@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.4", "pytest-cov>=4.1", "ruff>=0.4"]
+dev = ["pytest>=7.4", "pytest-cov>=4.1", "ruff==0.17.7"]
 
 [project.scripts]
 depdrift = "depdrift.cli:main"

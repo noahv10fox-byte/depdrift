@@ -239,6 +239,25 @@ Exit codes: `0` no drift, `1` drift found, `2` no supported manifest or lockfile
 
 JSON output (`-f json`) includes `schema_version` (currently `1.0`).
 
+## Dependency conflicts
+
+`depdrift conflicts PATH` (aliases: `duplicates`, `inventory`, `deps`) reports
+dependency declarations that are repeated across manifests, including their
+versions and source manifests:
+
+```bash
+$ depdrift conflicts .
+DepDrift - dependency conflicts
+========================================
+manifests: 2
+Conflicts:
+  - npm/react: ^18.0.0, ^17.0.0
+```
+
+Exit codes: `0` no conflicts, `1` at least one repeated dependency.
+
+JSON output (`-f json`) includes `schema_version` (currently `1.0`).
+
 ## Exit codes
 
 
@@ -255,6 +274,7 @@ JSON output (`-f json`) includes `schema_version` (currently `1.0`).
 - Go module versions are not treated as selected versions; CVE status stays unknown.
 - Coverage of network-only paths is excluded from the offline test suite.
 - `lock-check` compares package names only; it does not verify version ranges or checksums.
+- `conflicts` compares manifest declarations only; lockfiles are ignored and malformed manifests are skipped.
 
 ## Publish a version
 

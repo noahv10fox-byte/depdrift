@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- `depdrift conflicts` (aliases: `duplicates`, `inventory`, `deps`): report
+  dependency declarations repeated across manifests, with their versions and
+  source manifests. Exits non-zero when a conflict is found.
+- JSON output includes `schema_version` (1.0) for conflict reports.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added

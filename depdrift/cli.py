@@ -734,6 +734,58 @@ def _lock_drift(root: Path) -> dict:
     }
 
 
+def _dependency_conflicts(root: Path) -> dict:
+    from .conflicts import find_conflicts
+
+    return find_conflicts(root)
+
+
+@main.command("conflicts")
+@click.argument("path", default=".", type=click.Path(exists=True))
+@click.option("-f", "--format", "fmt", default="text", type=click.Choice(["text", "json"]))
+@click.option("-o", "--output", "out_file", type=click.Path(), default=None)
+def conflicts(path, fmt, out_file):
+    """Report dependency declarations repeated across manifests."""
+    root = Path(path).resolve()
+    result = _dependency_conflicts(root)
+    if fmt == "json":
+        out = json.dumps(result, indent=2)
+    else:
+        lines = ["DepDrift - dependency conflicts", "=" * 40]
+        lines.append("manifests: " + str(len(result["manifests"])))
+        if result["conflicts"]:
+            lines.append("Conflicts:")
+            for item in result["conflicts"]:
+                lines.append(
+                    "  - "
+                    + item["ecosystem"]
+                    + "/"
+                    + item["name"]
+                    + ": "
+                    + ", ".join(item["versions"])
+                )
+        else:
+            lines.append("No repeated dependencies.")
+        if result["errors"]:
+            lines.append("Errors:")
+            for item in result["errors"]:
+                lines.append("  - " + item["manifest"] + ": " + item["error"])
+        out = "\n".join(lines)
+    if out_file:
+        _write_text(Path(out_file), out)
+        console.print(f"[green]Wrote output to {out_file}[/green]")
+    else:
+        print(out)
+    if result["conflicts"]:
+        sys.exit(1)
+
+
+# Aliases for the conflicts command.
+main.add_command(conflicts, name="duplicates")
+main.add_command(conflicts, name="inventory")
+main.add_command(conflicts, name="deps")
+
+
 @main.command("lock-check")
 @click.argument("path", default=".", type=click.Path(exists=True))
 @click.option("-f", "--format", "fmt", default="text", type=click.Choice(["text", "json"]))
