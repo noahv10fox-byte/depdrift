@@ -137,7 +137,9 @@ class NpmRegistry(BaseRegistry):
         info.downloads_known = False
         try:
             downloads_name = quote(name, safe="@")
-            dr = requests.get(f"{NPM_DOWNLOADS}/{downloads_name}", timeout=15, headers={"User-Agent": "depdrift"})
+            dr = requests.get(
+                f"{NPM_DOWNLOADS}/{downloads_name}", timeout=15, headers={"User-Agent": "depdrift"}
+            )
             if dr.ok:
                 downloads = dr.json().get("downloads")
                 if (

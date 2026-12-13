@@ -1,4 +1,5 @@
 """Extra registry coverage tests."""
+
 from __future__ import annotations
 
 
@@ -187,9 +188,21 @@ def test_plugins_apply_rules():
     from depdrift.models import Dependency, HealthReport
     from depdrift.plugins import apply_rules
 
-    dep = Dependency(name="evil-pkg", ecosystem="npm", version="1.0.0", direct=True, manifest="package.json")
+    dep = Dependency(
+        name="evil-pkg", ecosystem="npm", version="1.0.0", direct=True, manifest="package.json"
+    )
     rep = HealthReport(dependency=dep, score=10, grade="F", flags=[])
-    cfg = {"rules": [{"name_contains": "evil", "ecosystem": "npm", "max_score": 50, "flag": "custom", "suspicious": True}]}
+    cfg = {
+        "rules": [
+            {
+                "name_contains": "evil",
+                "ecosystem": "npm",
+                "max_score": 50,
+                "flag": "custom",
+                "suspicious": True,
+            }
+        ]
+    }
     apply_rules([rep], cfg)
     assert rep.flags == ["custom"]
     assert rep.suspicious is True

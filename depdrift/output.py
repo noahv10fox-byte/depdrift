@@ -503,9 +503,7 @@ def lotl_console_report(report: dict, console: Console = None, brief: bool = Fal
                 f"{escape(f['decoded_preview'])}[/dim]"
             )
         if f.get("command_line"):
-            out.print(
-                f"  [dim]Command: {escape(redact_command_line(f['command_line']))}[/dim]"
-            )
+            out.print(f"  [dim]Command: {escape(redact_command_line(f['command_line']))}[/dim]")
         if f.get("destination"):
             out.print(f"  [dim]Destination: {escape(f['destination'])}[/dim]")
 

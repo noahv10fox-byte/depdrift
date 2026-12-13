@@ -219,3 +219,24 @@ pytest
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | A dependency scored below `--min-score`, or a command failed. |
+| 2 | Usage error, missing file, or invalid argument. |
+
+## Limits
+
+- Registry and vulnerability lookups need network access unless `--no-network` is used.
+- CVE status is unknown when a lockfile or resolved version is not available.
+- Go module versions are not treated as selected versions; CVE status stays unknown.
+- Coverage of network-only paths is excluded from the offline test suite.
+
+## Publish a version
+
+1. Update the version in `pyproject.toml` and `depdrift/__init__.py`.
+2. Commit and push to `main`.
+3. Create and push a tag `vX.Y.Z`. The `Release` workflow checks the version, builds the wheel and sdist, and attaches them to the GitHub release.

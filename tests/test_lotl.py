@@ -1564,10 +1564,10 @@ def test_security_4688_xml_field_names_are_mapped(tmp_path):
 # backslash-escaped quotes, `=`, `:` and space separators, flags, environment
 # assignments, JSON payloads and authorization headers.
 _REDACTION_VARIANTS = [
-    ('powershell.exe -Password=hunter7', "hunter7"),
+    ("powershell.exe -Password=hunter7", "hunter7"),
     ('powershell.exe -Password:"hunter two"', "hunter two"),
     ("powershell.exe -Password:'hunter two'", "hunter two"),
-    (r'powershell.exe -Password=\"hunter two\"', "hunter two"),
+    (r"powershell.exe -Password=\"hunter two\"", "hunter two"),
     ('powershell.exe -Password="hunter', "hunter"),
     (r'powershell.exe -Password=\"hunter two\" PASSWORD="env secret"', "env secret"),
     (r'powershell.exe -Password=\"hunter two\" PASSWORD="env secret"', "hunter two"),
@@ -1586,7 +1586,7 @@ _REDACTION_VARIANTS = [
     ('curl -d \'{"password":"hunter two"}\' https://x.test', "hunter two"),
     (r'curl -d "{\"password\":\"hunter two\"}" https://x.test', "hunter two"),
     (r'curl -d "{\"api-key\":\"hunter two\"}" https://x.test', "hunter two"),
-    ('curl -d \'{"password":hunter7}\' https://x.test', "hunter7"),
+    ("curl -d '{\"password\":hunter7}' https://x.test", "hunter7"),
     # Secrets passed by indirection: the value lives in a variable that is
     # only referenced where the secret is consumed.
     (r"$t='hunter two'; Invoke-RestMethod -Token $t", "hunter two"),
@@ -1622,8 +1622,8 @@ def test_redact_command_line_handles_quoted_and_colon_separated_values():
     from depdrift.lotl import redact_command_line
 
     line = redact_command_line(
-        "powershell.exe -Password:\"hunter two\" "
-        "--token='abc 123' -ApiKey=\"xyz 789\" PASSWORD=\"env secret\""
+        'powershell.exe -Password:"hunter two" '
+        '--token=\'abc 123\' -ApiKey="xyz 789" PASSWORD="env secret"'
     )
     for secret in ("hunter", "two", "abc", "123", "xyz", "789", "env secret"):
         assert secret not in line
@@ -1640,17 +1640,11 @@ def test_redact_command_line_covers_authorization_headers():
     assert "abc123def" not in header
     assert "Authorization:" in header
 
-    basic = redact_command_line(
-        "curl -H 'proxy-authorization: Basic dXNlcjpwYXNz' https://x.test"
-    )
+    basic = redact_command_line("curl -H 'proxy-authorization: Basic dXNlcjpwYXNz' https://x.test")
     assert "dXNlcjpwYXNz" not in basic
 
-    assert "abc123def" not in redact_command_line(
-        "cmd /c set HTTP_AUTHORIZATION=Bearer abc123def"
-    )
-    assert "abc123def" not in redact_command_line(
-        "powershell.exe --authorization=Bearer abc123def"
-    )
+    assert "abc123def" not in redact_command_line("cmd /c set HTTP_AUTHORIZATION=Bearer abc123def")
+    assert "abc123def" not in redact_command_line("powershell.exe --authorization=Bearer abc123def")
 
     ordinary = r'msiexec /q /i x.msi TRANSFORMS="\\\\srv\\share\\t.mst"'
     assert redact_command_line(ordinary) == ordinary
@@ -1659,9 +1653,7 @@ def test_redact_command_line_covers_authorization_headers():
 def test_redact_command_line_covers_json_payload_secrets():
     from depdrift.lotl import redact_command_line
 
-    escaped = redact_command_line(
-        r'curl -d "{\"password\":\"hunter two\"}" https://x.test'
-    )
+    escaped = redact_command_line(r'curl -d "{\"password\":\"hunter two\"}" https://x.test')
     assert "hunter two" not in escaped
     assert "password" in escaped
 

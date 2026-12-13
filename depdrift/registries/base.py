@@ -72,7 +72,9 @@ class BaseRegistry(ABC):
                         name=name, ecosystem=self.ecosystem, found=None, error=str(e)
                     )
         if info is None:
-            info = RegistryInfo(name=name, ecosystem=self.ecosystem, found=None, error="fetch failed")
+            info = RegistryInfo(
+                name=name, ecosystem=self.ecosystem, found=None, error="fetch failed"
+            )
         if use_cache and getattr(info, "found", False) and not getattr(info, "error", None):
             try:
                 _cache.set(self.ecosystem, name, _info_to_dict(info))
