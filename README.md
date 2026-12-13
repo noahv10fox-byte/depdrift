@@ -220,7 +220,27 @@ pytest
 
 MIT — see [LICENSE](LICENSE).
 
+## Lockfile check
+
+`depdrift lock-check PATH` compares the packages declared in manifests with those
+recorded in lockfiles and reports drift:
+
+```bash
+$ depdrift lock-check .
+DepDrift - lockfile check
+========================================
+manifests: 1
+lockfiles: 1
+Missing from lockfile:
+  - npm/lodash
+```
+
+Exit codes: `0` no drift, `1` drift found, `2` no supported manifest or lockfile.
+
+JSON output (`-f json`) includes `schema_version` (currently `1.0`).
+
 ## Exit codes
+
 
 | Code | Meaning |
 |---|---|
@@ -234,6 +254,7 @@ MIT — see [LICENSE](LICENSE).
 - CVE status is unknown when a lockfile or resolved version is not available.
 - Go module versions are not treated as selected versions; CVE status stays unknown.
 - Coverage of network-only paths is excluded from the offline test suite.
+- `lock-check` compares package names only; it does not verify version ranges or checksums.
 
 ## Publish a version
 

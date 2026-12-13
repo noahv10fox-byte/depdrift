@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+### Added
+
+- `depdrift lock-check`: compare manifest declarations with lockfiles and report
+  missing or extra dependencies (exit codes 0/1/2).
+- JSON output includes `schema_version` (1.0) for lock-check results.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

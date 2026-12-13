@@ -20,6 +20,7 @@ from .config import load_config
 from .models import Dependency, HealthReport, RegistryInfo
 from .output import console_report, to_badge, to_json, to_sarif, to_sbom
 from .parsers import ALL_PARSERS, PARSERS
+from .parsers.lockfiles import CargoLockParser, PackageLockParser, PoetryLockParser
 from .plugins import apply_rules
 from .registries.base import make_registry
 from .registries.osv import fetch_cves
@@ -692,6 +693,85 @@ def badge(path):
     url = to_badge(reports)
     console.print(url)
     console.print(f"Markdown: ![DepDrift]({url})")
+
+
+def _lock_drift(root: Path) -> dict:
+    from typing import Any, cast
+
+    manifests = _collect_manifests(root, include_lockfiles=True)
+    declared: set[tuple[str, str]] = set()
+    locked: set[tuple[str, str]] = set()
+    manifest_files: list[str] = []
+    lock_files: list[str] = []
+    for m in manifests:
+        for cls in ALL_PARSERS:
+            if cls.matches(str(m)):
+                try:
+                    parser_cls = cast(Any, cls)
+                    parser = parser_cls()
+                    if cls.name == "pip":
+                        deps = cast(Any, parser).parse(str(m), project_root=root)
+                    else:
+                        deps = cast(Any, parser).parse(str(m))
+                except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
+                    deps = []
+                name_set = {_dependency_key(d.ecosystem, d.name) for d in deps}
+                if cls in (PackageLockParser, PoetryLockParser, CargoLockParser):
+                    locked.update(name_set)
+                    lock_files.append(str(m))
+                else:
+                    declared.update(name_set)
+                    manifest_files.append(str(m))
+                break
+    missing = sorted(declared - locked)
+    extra = sorted(locked - declared)
+    return {
+        "schema_version": "1.0",
+        "manifests": manifest_files,
+        "lockfiles": lock_files,
+        "missing_from_lockfile": [{"ecosystem": e, "name": n} for (e, n) in missing],
+        "extra_in_lockfile": [{"ecosystem": e, "name": n} for (e, n) in extra],
+    }
+
+
+@main.command("lock-check")
+@click.argument("path", default=".", type=click.Path(exists=True))
+@click.option("-f", "--format", "fmt", default="text", type=click.Choice(["text", "json"]))
+@click.option("-o", "--output", "out_file", type=click.Path(), default=None)
+def lock_check(path, fmt, out_file):
+    """Check that manifests and lockfiles agree."""
+    root = Path(path).resolve()
+    result = _lock_drift(root)
+    if not result["lockfiles"]:
+        console.print("[red]No supported lockfile found.[/red]")
+        sys.exit(2)
+    if not result["manifests"]:
+        console.print("[red]No supported manifest found.[/red]")
+        sys.exit(2)
+    if fmt == "json":
+        out = json.dumps(result, indent=2)
+    else:
+        lines = ["DepDrift - lockfile check", "=" * 40]
+        lines.append("manifests: " + str(len(result["manifests"])))
+        lines.append("lockfiles: " + str(len(result["lockfiles"])))
+        if result["missing_from_lockfile"]:
+            lines.append("Missing from lockfile:")
+            for item in result["missing_from_lockfile"]:
+                lines.append("  - " + item["ecosystem"] + "/" + item["name"])
+        if result["extra_in_lockfile"]:
+            lines.append("Extra in lockfile:")
+            for item in result["extra_in_lockfile"]:
+                lines.append("  - " + item["ecosystem"] + "/" + item["name"])
+        if not result["missing_from_lockfile"] and not result["extra_in_lockfile"]:
+            lines.append("No drift detected.")
+        out = chr(10).join(lines) + chr(10)
+    if out_file:
+        _write_text(Path(out_file), out)
+        console.print(f"[green]Wrote output to {out_file}[/green]")
+    else:
+        print(out, end="")
+    drift = bool(result["missing_from_lockfile"] or result["extra_in_lockfile"])
+    sys.exit(1 if drift else 0)
 
 
 def _apply_upgrades(root: Path, suggestions, console: Console) -> int:
