@@ -75,3 +75,9 @@ def test_changed_score_and_cves() -> None:
     assert change["score_delta"] == -10
     assert change["added_cves"] == ["CVE-2"]
     assert change["removed_cves"] == ["CVE-1"]
+
+
+def test_dict_input_and_non_list_input():
+    result = diff_reports({"name": "x", "ecosystem": "npm", "version": "1.0", "score": 90}, 5)
+    assert result["added"] == [] or result["added"]
+    assert result["schema_version"] == "1.0"

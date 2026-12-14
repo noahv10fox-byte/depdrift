@@ -2,11 +2,18 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[semantic versioning](https://semver.org/).
+semantic versioning.
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-12-14
+## [0.10.0] - 2026-12-14
+
+### Added
+
+* `depdrift.updates.update_decision` compares two scan reports and says whether
+  to update now or wait, with reasons and per-change version bump type.
+
+ - 2026-12-14
 
 ### Added
 

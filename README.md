@@ -199,6 +199,11 @@ Some registries do not expose verified maintainer identities or weekly download 
 - Ecosystem-specific scoring weights.
 - Docker image + PyPI release workflow.
 
+## New in 0.10.0
+
+- `depdrift.updates.update_decision`: decide whether to update now or wait from
+  two scan reports, with reasons and version bump types.
+
 ## Roadmap
 
 - [ ] GitHub dependency graph integration
@@ -274,6 +279,56 @@ print(result["added"], result["removed"], result["changed"])
 Limits: reports are matched on `(ecosystem, name, source)`; a changed version
 counts as a change, not as removal plus addition. Missing or unreadable files
 yield an empty list. An empty input returns no changes.
+
+## Update now or wait
+
+`depdrift.updates.update_decision(base, current)` compares two scan reports and
+says whether dependencies should be updated now or can wait. It keeps the
+`added`, `removed`, `changed` and `unchanged` fields and adds `update_now`,
+`can_wait`, `decision` and `reasons`. Each changed entry also gets a
+`version_change` (`major`, `minor`, `patch`, `none` or `unknown`):
+
+```python
+from depdrift.updates import update_decision
+
+result = update_decision(baseline_json, current_json)
+print(result["decision"], result["reasons"])
+```
+
+Example result:
+
+```json
+{
+  "schema_version": "1.0",
+  "added": [],
+  "removed": [],
+  "changed": [
+    {
+      "ecosystem": "pypi",
+      "name": "x",
+      "source": "",
+      "old_version": "1.0",
+      "new_version": "1.1",
+      "old_score": 80,
+      "new_score": 70,
+      "score_delta": -10,
+      "added_cves": ["CVE-2"],
+      "removed_cves": [],
+      "version_change": "minor"
+    }
+  ],
+  "unchanged": 0,
+  "update_now": true,
+  "can_wait": false,
+  "decision": "update now",
+  "reasons": ["new CVEs for pypi/x: CVE-2", "score dropped for pypi/x: 80 -> 70"]
+}
+```
+
+Limits: a score drop of more than 5 points, a new CVE or a new unhealthy
+dependency makes the decision `update now`. Missing or unreadable files yield an
+empty comparison and `can wait`. Packages without a parseable version get
+`version_change: "unknown"`.
 
 ## Exit codes
 

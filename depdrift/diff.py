@@ -123,3 +123,7 @@ __all__ = [
     "report_diff",
     "scan_diff",
 ]
+
+
+# Compatibility: re-export update decision helpers.
+from .updates import *
