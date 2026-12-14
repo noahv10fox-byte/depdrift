@@ -39,4 +39,6 @@ def test_lock_drift_with_manifest_and_lockfile(tmp_path: Path):
     )
     result = _lock_drift(tmp_path)
     assert "npm/react" not in [(x["ecosystem"], x["name"]) for x in result["missing_from_lockfile"]]
-    assert ("npm", "lodash") in [(x["ecosystem"], x["name"]) for x in result["missing_from_lockfile"]]
+    assert ("npm", "lodash") in [
+        (x["ecosystem"], x["name"]) for x in result["missing_from_lockfile"]
+    ]

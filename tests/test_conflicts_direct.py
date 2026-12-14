@@ -16,9 +16,7 @@ def test_find_conflicts_repeated_and_conflicting(tmp_path: Path):
     )
     sub = tmp_path / "sub"
     sub.mkdir()
-    (sub / "package.json").write_text(
-        '{"dependencies": {"react": "^17.0.0"}}', encoding="utf-8"
-    )
+    (sub / "package.json").write_text('{"dependencies": {"react": "^17.0.0"}}', encoding="utf-8")
     result = find_conflicts(tmp_path)
     assert len(result["conflicts"]) == 1
     assert result["conflicts"][0]["ecosystem"] == "npm"
