@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-14
+
+### Added
+
+* `depdrift.diff.diff_reports` compares two scan reports and lists added,
+  removed and changed dependencies, including score deltas and CVE changes.
+
 ## [0.8.0] - 2026-12-13
 
 ### Added

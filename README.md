@@ -258,6 +258,23 @@ Exit codes: `0` no conflicts, `1` at least one repeated dependency.
 
 JSON output (`-f json`) includes `schema_version` (currently `1.0`).
 
+## Compare scan reports
+
+`depdrift.diff.diff_reports(base, current)` compares two scan reports (lists of
+dependency records) and returns added, removed and changed dependencies,
+including score deltas and CVE changes:
+
+```python
+from depdrift.diff import diff_reports
+
+result = diff_reports(baseline_json, current_json)
+print(result["added"], result["removed"], result["changed"])
+```
+
+Limits: reports are matched on `(ecosystem, name, source)`; a changed version
+counts as a change, not as removal plus addition. Missing or unreadable files
+yield an empty list. An empty input returns no changes.
+
 ## Exit codes
 
 
