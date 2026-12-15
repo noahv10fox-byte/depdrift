@@ -199,6 +199,11 @@ Some registries do not expose verified maintainer identities or weekly download 
 - Ecosystem-specific scoring weights.
 - Docker image + PyPI release workflow.
 
+## New in 0.11.0
+
+- `depdrift lock-check` reports `version_mismatches` when a manifest dependency
+  does not match the version recorded in the lockfile.
+
 ## New in 0.10.0
 
 - `depdrift.updates.update_decision`: decide whether to update now or wait from
@@ -242,7 +247,9 @@ Missing from lockfile:
 
 Exit codes: `0` no drift, `1` drift found, `2` no supported manifest or lockfile.
 
-JSON output (`-f json`) includes `schema_version` (currently `1.0`).
+JSON output (`-f json`) includes `schema_version` (currently `1.0`) and
+`version_mismatches` when a dependency declared in a manifest does not match
+the version recorded in the lockfile.
 
 ## Dependency conflicts
 
@@ -345,7 +352,7 @@ empty comparison and `can wait`. Packages without a parseable version get
 - CVE status is unknown when a lockfile or resolved version is not available.
 - Go module versions are not treated as selected versions; CVE status stays unknown.
 - Coverage of network-only paths is excluded from the offline test suite.
-- `lock-check` compares package names only; it does not verify version ranges or checksums.
+- `lock-check` compares manifest and lockfile versions; checksums are not verified.
 - `conflicts` compares manifest declarations only; lockfiles are ignored and malformed manifests are skipped.
 
 ## Publish a version

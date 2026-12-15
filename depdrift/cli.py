@@ -695,12 +695,83 @@ def badge(path):
     console.print(f"Markdown: ![DepDrift]({url})")
 
 
+def _lock_versions_compatible(ecosystem: str, manifest_version: str, lock_version: str) -> bool:
+    """Return whether a lockfile version satisfies a manifest version spec."""
+    manifest_version = (manifest_version or "").strip()
+    lock_version = (lock_version or "").strip()
+    if not manifest_version or not lock_version:
+        return True
+    if manifest_version == lock_version:
+        return True
+
+    if ecosystem == "pypi":
+        try:
+            from packaging.specifiers import SpecifierSet
+            from packaging.version import Version
+
+            spec_text = manifest_version
+            if not any(ch in spec_text for ch in "<>=!~^"):
+                spec_text = "==" + spec_text
+            return Version(lock_version) in SpecifierSet(spec_text)
+        except (ValueError, TypeError, AttributeError):
+            return manifest_version == lock_version
+
+    def _parts(value: str) -> tuple[int, int, int]:
+        cleaned = value.lstrip("vV").split("-", 1)[0].split("+", 1)[0]
+        numbers = []
+        for part in cleaned.split("."):
+            digits = ""
+            for char in part:
+                if char.isdigit():
+                    digits += char
+                else:
+                    break
+            numbers.append(int(digits) if digits else 0)
+        while len(numbers) < 3:
+            numbers.append(0)
+        return tuple(numbers[:3])  # type: ignore[return-value]
+
+    spec = manifest_version
+    try:
+        if spec.startswith("^"):
+            base = _parts(spec[1:])
+            version = _parts(lock_version)
+            if base[0] != 0:
+                return version[0] == base[0] and version >= base
+            if base[1] != 0:
+                return version[0] == 0 and version[1] == base[1] and version >= base
+            return version[0] == 0 and version[1] == 0 and version[2] == base[2] and version >= base
+        if spec.startswith("~"):
+            base = _parts(spec[1:])
+            version = _parts(lock_version)
+            return version[0] == base[0] and version[1] == base[1] and version >= base
+        for operator in (">=", "<=", ">", "<", "==", "="):
+            if spec.startswith(operator):
+                base = _parts(spec[len(operator) :])
+                version = _parts(lock_version)
+                if operator in {">=", "=", "=="}:
+                    return version >= base
+                if operator == ">":
+                    return version > base
+                if operator == "<=":
+                    return version <= base
+                if operator == "<":
+                    return version < base
+        if spec in {"*", "latest", ""}:
+            return True
+        return _parts(spec) == _parts(lock_version)
+    except (ValueError, TypeError):
+        return manifest_version == lock_version
+
+
 def _lock_drift(root: Path) -> dict:
     from typing import Any, cast
 
     manifests = _collect_manifests(root, include_lockfiles=True)
     declared: set[tuple[str, str]] = set()
     locked: set[tuple[str, str]] = set()
+    declared_versions: dict[tuple[str, str], set[str]] = {}
+    locked_versions: dict[tuple[str, str], set[str]] = {}
     manifest_files: list[str] = []
     lock_files: list[str] = []
     for m in manifests:
@@ -719,18 +790,51 @@ def _lock_drift(root: Path) -> dict:
                 if cls in (PackageLockParser, PoetryLockParser, CargoLockParser):
                     locked.update(name_set)
                     lock_files.append(str(m))
+                    for dep in deps:
+                        key = _dependency_key(dep.ecosystem, dep.name)
+                        locked_versions.setdefault(key, set()).add(
+                            str(dep.resolved_version or dep.version)
+                        )
                 else:
                     declared.update(name_set)
                     manifest_files.append(str(m))
+                    for dep in deps:
+                        key = _dependency_key(dep.ecosystem, dep.name)
+                        declared_versions.setdefault(key, set()).add(str(dep.version))
                 break
     missing = sorted(declared - locked)
     extra = sorted(locked - declared)
+    version_mismatches: list[dict[str, str]] = []
+    for key in sorted(declared & locked):
+        ecosystem, name = key
+        manifest_versions = declared_versions.get(key, set())
+        lockfile_versions = locked_versions.get(key, set())
+        if not manifest_versions or not lockfile_versions:
+            continue
+        compatible = any(
+            _lock_versions_compatible(ecosystem, manifest_version, lock_version)
+            for manifest_version in manifest_versions
+            for lock_version in lockfile_versions
+        )
+        if compatible:
+            continue
+        manifest_version = min(manifest_versions)
+        lock_version = min(lockfile_versions)
+        version_mismatches.append(
+            {
+                "ecosystem": ecosystem,
+                "name": name,
+                "manifest_version": manifest_version,
+                "lockfile_version": lock_version,
+            }
+        )
     return {
         "schema_version": "1.0",
         "manifests": manifest_files,
         "lockfiles": lock_files,
         "missing_from_lockfile": [{"ecosystem": e, "name": n} for (e, n) in missing],
         "extra_in_lockfile": [{"ecosystem": e, "name": n} for (e, n) in extra],
+        "version_mismatches": version_mismatches,
     }
 
 
@@ -814,7 +918,24 @@ def lock_check(path, fmt, out_file):
             lines.append("Extra in lockfile:")
             for item in result["extra_in_lockfile"]:
                 lines.append("  - " + item["ecosystem"] + "/" + item["name"])
-        if not result["missing_from_lockfile"] and not result["extra_in_lockfile"]:
+        if result.get("version_mismatches"):
+            lines.append("Version mismatches:")
+            for item in result["version_mismatches"]:
+                lines.append(
+                    "  - "
+                    + item["ecosystem"]
+                    + "/"
+                    + item["name"]
+                    + ": manifest "
+                    + item["manifest_version"]
+                    + ", lockfile "
+                    + item["lockfile_version"]
+                )
+        if (
+            not result["missing_from_lockfile"]
+            and not result["extra_in_lockfile"]
+            and not result.get("version_mismatches")
+        ):
             lines.append("No drift detected.")
         out = chr(10).join(lines) + chr(10)
     if out_file:
@@ -822,7 +943,11 @@ def lock_check(path, fmt, out_file):
         console.print(f"[green]Wrote output to {out_file}[/green]")
     else:
         print(out, end="")
-    drift = bool(result["missing_from_lockfile"] or result["extra_in_lockfile"])
+    drift = bool(
+        result["missing_from_lockfile"]
+        or result["extra_in_lockfile"]
+        or result.get("version_mismatches")
+    )
     sys.exit(1 if drift else 0)
 
 

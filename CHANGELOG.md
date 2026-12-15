@@ -6,6 +6,13 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
+### Added
+
+- `depdrift lock-check` now reports `version_mismatches` when a dependency declared
+  in a manifest does not match the version recorded in the lockfile.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

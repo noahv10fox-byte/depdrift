@@ -19,7 +19,7 @@ def test_version():
     runner = CliRunner()
     res = runner.invoke(main, ["--version"])
     assert res.exit_code == 0
-    assert "0.10.0" in res.output
+    assert "0.11.0" in res.output
 
 
 def test_banner_present(tmp_path):
