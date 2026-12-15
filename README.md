@@ -199,6 +199,11 @@ Some registries do not expose verified maintainer identities or weekly download 
 - Ecosystem-specific scoring weights.
 - Docker image + PyPI release workflow.
 
+## New in 0.12.0
+
+- `depdrift.pinning.find_unpinned` and `is_exact_pin`: find manifest
+  declarations that are not pinned to an exact version.
+
 ## New in 0.11.0
 
 - `depdrift lock-check` reports `version_mismatches` when a manifest dependency
@@ -336,6 +341,36 @@ Limits: a score drop of more than 5 points, a new CVE or a new unhealthy
 dependency makes the decision `update now`. Missing or unreadable files yield an
 empty comparison and `can wait`. Packages without a parseable version get
 `version_change: "unknown"`.
+
+## Unpinned dependencies
+
+`depdrift.pinning.find_unpinned(root)` lists manifest dependencies that are not
+pinned to an exact version. Ranges can resolve to a different release later, so
+they are a supply-chain risk when no lockfile is used:
+
+```python
+from depdrift.pinning import find_unpinned, is_exact_pin
+
+print(is_exact_pin("npm", "18.2.0"), is_exact_pin("npm", "^18.2.0"))
+print(find_unpinned("."))
+```
+
+```json
+{
+  "schema_version": "1.0",
+  "manifests": ["/path/to/project/package.json"],
+  "total": 2,
+  "unpinned": [
+    {"ecosystem": "npm", "name": "react", "version": "^18.2.0", "manifest": "/path/to/project/package.json"}
+  ],
+  "errors": []
+}
+```
+
+Limits: only direct manifests are inspected (lockfiles are ignored); local path
+dependencies and non-registry sources (git, URL, custom) are skipped; Cargo
+requires an `=` prefix for an exact pin because a bare version is a caret range;
+malformed manifests are skipped and listed under `errors`.
 
 ## Exit codes
 

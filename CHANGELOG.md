@@ -6,6 +6,15 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-15
+
+### Added
+
+- `depdrift.pinning.find_unpinned` lists manifest declarations that are not
+  pinned to an exact version, with `schema_version`, `total`, `unpinned` and
+  `errors`. `is_exact_pin` tells whether a version spec is an exact pin for
+  npm, PyPI, Cargo or Go. Local path and non-registry sources are skipped.
+
 ## [0.11.0] - 2026-12-15
 
 ### Added
